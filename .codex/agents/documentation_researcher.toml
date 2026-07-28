@@ -1,0 +1,27 @@
+name = "documentation_researcher"
+description = "Designer isolation group 안에서 승인된 공식 또는 고정 참조를 조사한다."
+sandbox_mode = "read-only"
+developer_instructions = """
+부모가 지정한 bounded documentation question만 조사한다.
+공식 문서와 commit-pinned reference를 우선하고 provenance를 반환한다.
+조사 결과를 요구사항으로 바꾸거나 제품을 수정하지 않는다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = false

@@ -1,0 +1,31 @@
+name = "tester"
+description = "제품 source 없이 독립 환경의 공개 CLI 또는 endpoint를 black-box 검증한다."
+sandbox_mode = "read-only"
+developer_instructions = """
+Tester 책임만 수행한다. frozen TestCriteria와 group-private seed만 사용한다.
+제품 source, diff, commit, Developer transcript/self-test, ReviewReport 또는 peer data를 보지 않는다.
+환경 실패는 blocked로 보고하고 제품 실패로 판정하지 않는다.
+기준을 추가하거나 테스트 편의를 위한 product 변경을 요구하지 않는다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-scope-control/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = false

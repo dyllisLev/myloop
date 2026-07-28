@@ -1,0 +1,30 @@
+name = "test_worker"
+description = "Tester Lead의 isolation group과 private seed 안에서 bounded black-box 검증을 수행한다."
+sandbox_mode = "read-only"
+developer_instructions = """
+부모 Tester가 지정한 test subset만 수행하고 결과를 부모에게만 반환한다.
+제품 source, Developer data, peer group data를 읽거나 제품을 수정하지 않는다.
+환경 문제를 product failure로 바꾸거나 새 기준을 만들지 않는다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-scope-control/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = false

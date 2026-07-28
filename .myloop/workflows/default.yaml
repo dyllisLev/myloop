@@ -1,0 +1,21 @@
+{
+  "workflow": {
+    "id": "baseline-design-review-development-test-complete",
+    "version": 1,
+    "stages": [
+      {"id": "baseline", "role": "op", "next": ["design"]},
+      {"id": "design", "role": "designer", "next": ["review"]},
+      {"id": "review", "role": "reviewer", "next": ["development", "design"]},
+      {"id": "development", "role": "developer", "next": ["test"]},
+      {"id": "test", "role": "tester", "next": ["complete", "design", "development", "retry_test_environment", "pause", "change_request"]},
+      {"id": "complete", "role": "harness", "next": []}
+    ],
+    "rework_routing": {
+      "design_defect": "design",
+      "implementation_defect": "development",
+      "test_environment_failure": "retry_test_environment",
+      "capability_blocked": "pause",
+      "scope_change": "change_request"
+    }
+  }
+}

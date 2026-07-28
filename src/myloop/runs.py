@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from myloop.config import load_policy
+from myloop.errors import ConflictError, TransitionError, ValidationError
+from myloop.models import (
+    AgentRun,
+    DelegationPolicy,
+    Role,
+    RunStatus,
+    TERMINAL_RUN_STATUSES,
+)
+from myloop.storage import WorkspaceStore, utc_now
+
+
+ACTIVE_STATUSES = {
+    RunStatus.QUEUED.value,
+    RunStatus.RUNNING.value,
+    RunStatus.CANCEL_REQUESTED.value,
+}
+
+
+class RunService:
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        self.store = WorkspaceStore(root)
+
+    def register(
+        self,
+        run: AgentRun,
+        *,
+        task_id: str,
+    ) -> AgentRun:
+        policy = load_policy(self.root)
+        task = self.store.load_task(task_id)
+        if task["status"] in {"PAUSING", "PAUSED", "CANCELLING", "CANCELLED"}:
+            raise TransitionError("task is not scheduling new Runs")
+        if run.status != RunStatus.QUEUED:
+            raise ValidationError("new Run must be registered in QUEUED status")
+        existing_children = 0
+        if run.parent_run_id is None:
+            if run.depth != 1:
+                raise ValidationError("top-level Lead Run must use depth 1")
+        else:
+            parent = self.store.load_run(run.parent_run_id)
+            if parent.get("task_id") != task_id:
+                raise ValidationError("child Run parent belongs to another task")
+            if parent.get("isolation_group_id") != run.isolation_group_id:
+                raise ValidationError("cross-group delegation is forbidden")
+            if run.depth != int(parent.get("depth", 1)) + 1:
+                raise ValidationError("child Run depth must be parent depth plus one")
+            existing_children = sum(
+                candidate.get("parent_run_id") == run.parent_run_id
+                and candidate.get("status") in ACTIVE_STATUSES
+                for candidate in self.store.list_runs()
+            )
+        delegation = DelegationPolicy.from_dict(policy["delegation"])
+        active_spawned = sum(
+            candidate.get("status") in ACTIVE_STATUSES
+            for candidate in self.store.list_runs()
+        )
+        delegation.validate_request(
+            active_spawned=active_spawned,
+            requested_depth=run.depth,
+            existing_children=existing_children,
+            role=run.role.value,
+        )
+        if run.policy_version != policy["version"]:
+            raise ValidationError("Run policy version does not match frozen policy")
+        top_level_stage = {
+            Role.DESIGNER: "design",
+            Role.REVIEWER: "review",
+            Role.DEVELOPER: "development",
+            Role.TESTER: "test",
+        }.get(run.role)
+        if top_level_stage is not None:
+            if not run.target_artifact_digest:
+                raise ValidationError("Lead Run must pin a target artifact digest")
+            matching = [
+                candidate
+                for candidate in self.store.list_runs()
+                if candidate.get("task_id") == task_id
+                and candidate.get("role") == run.role.value
+                and candidate.get("target_artifact_digest")
+                == run.target_artifact_digest
+                and candidate.get("status") not in {"SUPERSEDED", "CANCELLED"}
+            ]
+            allowed_instances = policy["execution"][top_level_stage][
+                "instances_per_input"
+            ]
+            if len(matching) >= allowed_instances:
+                raise ValidationError(
+                    f"{run.role.value} instances_per_input would be exceeded"
+                )
+            if run.role in {Role.REVIEWER, Role.TESTER} and any(
+                candidate.get("isolation_group_id") == run.isolation_group_id
+                for candidate in matching
+            ):
+                raise ValidationError(
+                    f"{run.role.value} peer Runs require unique isolation groups"
+                )
+        payload = run.to_dict()
+        payload["task_id"] = task_id
+        payload["created_at"] = utc_now()
+        self.store.save_run(payload, create=True)
+        task["active_run_ids"] = list(
+            dict.fromkeys([*task.get("active_run_ids", []), run.run_id])
+        )
+        self.store.save_task(task)
+        self.store.append_audit(
+            {
+                "event_type": "run.registered",
+                "task_id": task_id,
+                "run_id": run.run_id,
+                "role": run.role.value,
+                "isolation_group_id": run.isolation_group_id,
+            }
+        )
+        return run
+
+    def update_status(self, run_id: str, status: RunStatus) -> dict[str, Any]:
+        run = self.store.load_run(run_id)
+        current = RunStatus(run["status"])
+        if current in TERMINAL_RUN_STATUSES:
+            raise ConflictError("terminal Run is immutable")
+        allowed = {
+            RunStatus.QUEUED: {
+                RunStatus.RUNNING,
+                RunStatus.BLOCKED,
+                RunStatus.FAILED,
+                RunStatus.CANCEL_REQUESTED,
+                RunStatus.CANCELLED,
+                RunStatus.TIMED_OUT,
+            },
+            RunStatus.RUNNING: {
+                RunStatus.COMPLETED,
+                RunStatus.BLOCKED,
+                RunStatus.FAILED,
+                RunStatus.CANCEL_REQUESTED,
+                RunStatus.CANCELLED,
+                RunStatus.TIMED_OUT,
+            },
+            RunStatus.CANCEL_REQUESTED: {RunStatus.CANCELLED},
+        }
+        if status not in allowed.get(current, set()):
+            raise TransitionError(
+                f"cannot transition Run {current.value} to {status.value}"
+            )
+        run["status"] = status.value
+        run["updated_at"] = utc_now()
+        self.store.save_run(run)
+        if status in TERMINAL_RUN_STATUSES:
+            task = self.store.load_task(run["task_id"])
+            task["active_run_ids"] = [
+                item for item in task.get("active_run_ids", []) if item != run_id
+            ]
+            self.store.save_task(task)
+        return run
+
+    def retry(self, run_id: str, *, new_run_id: str | None = None) -> AgentRun:
+        original_document = self.store.load_run(run_id)
+        original = AgentRun.from_dict(
+            {
+                key: original_document[key]
+                for key in AgentRun.__dataclass_fields__
+            }
+        )
+        if original.status not in {
+            RunStatus.BLOCKED,
+            RunStatus.FAILED,
+            RunStatus.TIMED_OUT,
+        }:
+            raise TransitionError("only blocked, failed, or timed-out Runs can retry")
+        original_document["status"] = RunStatus.SUPERSEDED.value
+        original_document["updated_at"] = utc_now()
+        self.store.save_run(original_document)
+        retry_run = replace(
+            original,
+            run_id=new_run_id or f"run-{uuid4().hex[:12]}",
+            attempt=original.attempt + 1,
+            supersedes_run_id=original.run_id,
+            status=RunStatus.QUEUED,
+            session_id=None,
+            codex_agent_id=None,
+        )
+        return self.register(retry_run, task_id=original_document["task_id"])
+
+    def close_completed_before_stage(self, task_id: str) -> list[str]:
+        task = self.store.load_task(task_id)
+        remaining = []
+        closed = []
+        for run_id in task.get("active_run_ids", []):
+            run = self.store.load_run(run_id)
+            if run["status"] in ACTIVE_STATUSES:
+                remaining.append(run_id)
+            else:
+                closed.append(run_id)
+        if remaining:
+            raise TransitionError(
+                "active Agents must finish before the next stage",
+                details={"active_run_ids": remaining},
+            )
+        task["active_run_ids"] = []
+        self.store.save_task(task)
+        return closed

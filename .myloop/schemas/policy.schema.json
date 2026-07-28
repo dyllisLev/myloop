@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myloop.local/schemas/policy.schema.json",
+  "type": "object",
+  "required": ["policy"],
+  "properties": {
+    "policy": {
+      "type": "object",
+      "required": ["id", "version", "execution", "delegation", "isolation", "gates", "scope_control", "rework"]
+    }
+  }
+}

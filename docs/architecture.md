@@ -1,0 +1,98 @@
+# MyLoop 아키텍처
+
+## 목적과 경계
+
+MyLoop는 Codex를 대체하는 Agent runtime이 아니다. Codex가 session, model,
+tool, custom agent, skill, sandbox와 hook을 실행하고, 이 패키지는 그 위에서
+workflow 상태, 고정된 기준, artifact, 격리 envelope, gate와 감사 이벤트를
+결정적으로 관리한다.
+
+초기 구현은 단일 로컬 Python 프로세스와 파일 저장소를 사용한다. Web UI,
+REST API, DB, queue, 자체 model router는 만들지 않는다.
+
+## 구성요소
+
+```text
+Codex main / $myloop
+        |
+        v
+scripts/myloop -> myloop.cli
+        |
+        +-- doctor/static validation
+        +-- workflow/state machine
+        +-- immutable artifact store + canonical digest
+        +-- policy/delegation/skill resolver
+        +-- context envelope + isolation checks
+        +-- finding eligibility + deterministic gates
+        +-- retry/pause/cancel + audit JSONL
+        |
+        v
+.myloop/{state,artifacts,runs,audit,private}
+```
+
+Codex lifecycle hooks는 같은 package의 정책 함수를 호출한다. Hook은 추가
+guardrail이며 보안 경계의 전부가 아니다. strict validation에서는 group별
+별도 cwd, staged allowlist 입력, 별도 scratch와 test environment descriptor를
+사용해야 한다.
+
+## 신뢰 경계
+
+- OP는 `.myloop` control 영역만 변경한다.
+- Designer는 제품 저장소를 읽되 제품 파일을 쓰지 않는다.
+- Reviewer group은 staged artifact만 읽고 peer group 경로를 받지 않는다.
+- Developer는 할당된 경로만 쓰고 private test plan을 받지 않는다.
+- Tester는 source path를 받지 않고 공개 CLI/endpoint만 받는다.
+- child permission과 skill은 parent의 집합을 넘을 수 없다.
+
+Context envelope는 allowlist이고 transcript, scratchpad, private
+chain-of-thought를 artifact로 저장하지 않는다.
+
+## 결정적 데이터
+
+구조화 데이터는 UTF-8, 정렬된 key, 최소 separator를 사용하는 canonical
+JSON subset으로 정규화한 뒤 SHA-256을 계산한다. 부동소수점 값은
+플랫폼별 표현 차이를 피하기 위해 거부한다. Artifact 본문은 생성 후
+불변이며 승인과 gate 결과는 별도 artifact로 기록한다.
+
+상태 변경은 lock 아래에서 임시 파일을 같은 filesystem에 기록한 뒤
+`os.replace`로 교체한다. 불변 artifact는 exclusive create로 저장한다.
+감사 로그는 append-only JSONL이다.
+
+## Workflow
+
+```text
+CREATED -> BASELINE_READY -> DESIGN_RUNNING -> DESIGN_READY
+       -> REVIEW_RUNNING -> REVIEW_PASSED | REVIEW_FAILED | REVIEW_BLOCKED
+       -> DEVELOPMENT_RUNNING -> IMPLEMENTATION_READY
+       -> TEST_RUNNING -> TEST_PASSED | TEST_FAILED | TEST_BLOCKED
+       -> COMPLETED
+```
+
+실패는 policy에 따라 design, development, environment retry, pause 또는
+change request로 분류한다. retry는 기존 Run을 변경하지 않고 새 run과
+`supersedes_run_id`를 만든다.
+
+## 성공 조건
+
+- 같은 입력과 policy로 같은 digest와 gate 결과를 낸다.
+- main 포함 활성 Agent 20개 hard limit, 기본 목표 10개, depth 2를 지킨다.
+- 두 Reviewer/Tester group이 서로 다른 run, session, group과 private root를
+  가진다.
+- criteria는 검증 대상 단계 전에 freeze된다.
+- authority 없는 finding, 선택 개선, 새 요구사항, 구현 처방은 gate를 막지
+  않는다.
+- blocked 환경은 product fail로 계산하지 않는다.
+
+## 현재 환경 제약
+
+조사 시점의 `codex-cli 0.144.1`은
+`[agents] max_concurrent_threads_per_session = 19`를 custom-agent map으로
+해석해 설정 로드를 실패시켰다. 이 버전의 Desktop MultiAgentV2에는
+`[features.multi_agent_v2] enabled = true`와
+`max_concurrent_threads_per_session = 20`을 사용한다. 이 값은 primary를
+포함한다. MyLoop doctor는 유효한 TOML이라는 사실뿐 아니라 model-visible
+prompt에 총 20 slot이 반영됐는지도 확인한다.
+
+현재 디렉터리가 Git 저장소가 아니면 worktree 기반 strict validation은
+준비할 수 없다. fixture 기반 수직 슬라이스는 Git 없이 실행할 수 있지만
+실제 Agent dry-run은 doctor blocker가 해소되어야 한다.

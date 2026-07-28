@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+
+from myloop.cli import main
+from myloop.storage import WorkspaceStore
+from tests.helpers import RepositoryFixture
+from tests.helpers import PROJECT_ROOT
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = RepositoryFixture()
+
+    def tearDown(self) -> None:
+        self.repo.close()
+
+    def invoke(self, *arguments: str) -> tuple[int, dict]:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = main(["--root", str(self.repo.root), *arguments, "--json"])
+        return code, json.loads(output.getvalue())
+
+    def test_task_create_status_pause_resume_and_cancel_commands(self) -> None:
+        request = self.repo.root / "request.md"
+        request.write_text("Create one deterministic behavior.", encoding="utf-8")
+        code, created = self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-cli",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(created["status"], "BASELINE_READY")
+        _, status = self.invoke("task", "status", "--task-id", "task-cli")
+        self.assertEqual(status["task_baseline_digest"], created["task_baseline_digest"])
+        _, paused = self.invoke("task", "pause", "--task-id", "task-cli")
+        self.assertEqual(paused["status"], "PAUSED")
+        _, resumed = self.invoke("task", "resume", "--task-id", "task-cli")
+        self.assertEqual(resumed["status"], "BASELINE_READY")
+        _, cancelled = self.invoke("task", "cancel", "--task-id", "task-cli")
+        self.assertEqual(cancelled["status"], "CANCELLED")
+
+    def test_init_merges_missing_harness_files_without_overwriting(self) -> None:
+        existing = self.repo.root / "AGENTS.md"
+        existing.write_text("existing instructions\n", encoding="utf-8")
+        code, initialized = self.invoke(
+            "init", "--template", str(PROJECT_ROOT)
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(existing.read_text(encoding="utf-8"), "existing instructions\n")
+        self.assertTrue((self.repo.root / ".codex/agents/reviewer.toml").is_file())
+        self.assertTrue((self.repo.root / "src/myloop/cli.py").is_file())
+        self.assertTrue((self.repo.root / "scripts/myloop-hook").is_file())
+        self.assertGreater(len(initialized["copied"]), 0)
+
+    def test_audit_command_returns_task_events(self) -> None:
+        request = self.repo.root / "request.md"
+        request.write_text("Audit this task.", encoding="utf-8")
+        self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-audit",
+        )
+        code, audit = self.invoke("audit", "--task-id", "task-audit")
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(audit["count"], 2)
+
+    def test_report_seal_delays_publication_until_both_groups_finish(self) -> None:
+        request = self.repo.root / "request.md"
+        request.write_text("Review one design.", encoding="utf-8")
+        self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-seal",
+        )
+        target = "sha256:" + "d" * 64
+        common = {
+            "run_status": "completed",
+            "target_artifact_digest": target,
+            "criteria_coverage": ["C-1"],
+            "findings": [],
+            "recommendation": "pass",
+        }
+        reports = []
+        for group in ("review-a", "review-b"):
+            path = self.repo.root / f"{group}.json"
+            path.write_text(
+                json.dumps({"run_id": group, **common}), encoding="utf-8"
+            )
+            reports.append(path)
+        base_args = (
+            "artifact",
+            "seal",
+            "--task-id",
+            "task-seal",
+            "--artifact-type",
+            "ReviewReport",
+            "--version",
+            "1",
+            "--producer-kind",
+            "agent",
+            "--producer-role",
+            "reviewer",
+            "--target-artifact-digest",
+            target,
+            "--expected-group",
+            "review-a",
+            "--expected-group",
+            "review-b",
+        )
+        _, first = self.invoke(
+            *base_args,
+            "--file",
+            str(reports[0]),
+            "--artifact-id",
+            "review-report-a",
+            "--producer-run-id",
+            "review-a",
+            "--isolation-group-id",
+            "review-a",
+        )
+        self.assertEqual(first["visibility"], "private")
+        store = WorkspaceStore(self.repo.root)
+        self.assertFalse(
+            store.artifact_path("task-seal", "review-report-a", 1).exists()
+        )
+        _, second = self.invoke(
+            *base_args,
+            "--file",
+            str(reports[1]),
+            "--artifact-id",
+            "review-report-b",
+            "--producer-run-id",
+            "review-b",
+            "--isolation-group-id",
+            "review-b",
+        )
+        self.assertEqual(second["status"], "released")
+        self.assertTrue(
+            store.artifact_path("task-seal", "review-report-a", 1).exists()
+        )
+        self.assertTrue(
+            store.artifact_path("task-seal", "review-report-b", 1).exists()
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

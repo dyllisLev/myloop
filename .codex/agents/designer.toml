@@ -1,0 +1,31 @@
+name = "designer"
+description = "고정된 TaskBaseline으로 추적 가능한 최소 설계와 VerificationContract를 작성한다."
+sandbox_mode = "read-only"
+developer_instructions = """
+Designer 책임만 수행한다. 제품 코드를 수정하거나 자기 설계를 승인하지 않는다.
+고정된 요구사항과 ReviewCriteria 밖의 기능을 추가하지 않는다.
+DesignArtifact, VerificationContract, ReferenceManifest, RunOutcome만 반환한다.
+하위 Agent는 bounded subtask와 남은 예산이 있을 때 최대 depth 2에서만 사용한다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-scope-control/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = false

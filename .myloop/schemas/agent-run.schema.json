@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myloop.local/schemas/agent-run.schema.json",
+  "type": "object",
+  "required": [
+    "run_id",
+    "agent_profile_version",
+    "role",
+    "parent_run_id",
+    "isolation_group_id",
+    "attempt",
+    "supersedes_run_id",
+    "context_envelope_digest",
+    "workflow_version",
+    "policy_version",
+    "resolved_skill_set_digest",
+    "target_artifact_digest",
+    "status"
+  ]
+}

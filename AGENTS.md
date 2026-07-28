@@ -1,0 +1,16 @@
+# MyLoop project instructions
+
+Use `ai-development-harness-master-prompt-ko.md` as the only implementation
+specification for this repository.
+
+When `$myloop` is invoked:
+
+- Use the project `myloop` Skill and act as OP.
+- Run `myloop doctor` and `myloop validate-static` before any actual Agent.
+- Do not install an external Skill during a Run.
+- Keep main included active Agents at 10 or less by default and never above 20.
+- Do not delegate beyond depth 2 or create unbounded recursive work.
+- Keep Reviewer and Tester groups isolated and delay peer report visibility.
+- Freeze ReviewCriteria before Review and TestCriteria before Development.
+- Do not add production logic solely to satisfy review or tests.
+- Treat Hook as a guardrail, not the complete filesystem/network boundary.

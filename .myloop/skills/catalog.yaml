@@ -1,0 +1,283 @@
+{
+  "schema_version": 1,
+  "runtime_install_allowed": false,
+  "skills": [
+    {
+      "logical_capability": "workflow-orchestration",
+      "exact_name": "myloop",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop",
+      "version": "1",
+      "content_digest": "sha256:15dea055cb1a3230cb5c6caa5369a4efd461fc3c551c2cca0e19d17489ab6b28",
+      "allowed_roles": ["op"]
+    },
+    {
+      "logical_capability": "design-workflow",
+      "exact_name": "myloop-design",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-design",
+      "version": "1",
+      "content_digest": "sha256:5e8f2579090124bd6041a93bcbdc6e141e0fe5dfa9399b092c979fe37db41f0d",
+      "allowed_roles": ["designer"]
+    },
+    {
+      "logical_capability": "review-workflow",
+      "exact_name": "myloop-review",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-review",
+      "version": "1",
+      "content_digest": "sha256:ed5f18e468932d1106a027a1b4548dbd40deacc18613ba7f6eb7ec7b51463dda",
+      "allowed_roles": ["reviewer"]
+    },
+    {
+      "logical_capability": "implementation-workflow",
+      "exact_name": "myloop-implement",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-implement",
+      "version": "1",
+      "content_digest": "sha256:0005c328543bcef8e44f24ad327eceb09b00c7e6efdc55a0a1757a8295200172",
+      "allowed_roles": ["developer", "implementation_worker"]
+    },
+    {
+      "logical_capability": "test-workflow",
+      "exact_name": "myloop-test",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-test",
+      "version": "1",
+      "content_digest": "sha256:ffa997a4c3c84358ddad9c2eabf4d7d09ce113683e0056c688428b270ac5c961",
+      "allowed_roles": ["tester", "test_worker"]
+    },
+    {
+      "logical_capability": "artifact-contract",
+      "exact_name": "myloop-artifacts",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-artifacts",
+      "version": "1",
+      "content_digest": "sha256:d392a07524c27163f0d0f30ffa596a4a1b8630fc15a447c9683504fc97e6fab0",
+      "allowed_roles": ["op", "designer", "reviewer", "developer", "tester", "repository_explorer", "documentation_researcher", "security_analyst", "implementation_worker", "test_worker"]
+    },
+    {
+      "logical_capability": "scope-control",
+      "exact_name": "myloop-scope-control",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-scope-control",
+      "version": "1",
+      "content_digest": "sha256:63e4a98cd9519e0df48d90a88313d0d74de670352ab0708d527a4dc9adb007cb",
+      "allowed_roles": ["op", "designer", "reviewer", "developer", "tester", "repository_explorer", "security_analyst", "implementation_worker", "test_worker"]
+    },
+    {
+      "logical_capability": "system-architecture",
+      "exact_name": "software-architecture-design",
+      "source_scope": "project",
+      "source_path": ".agents/skills/software-architecture-design",
+      "version": "1",
+      "content_digest": "sha256:bfd5c57076412707d800608b58995d05e06003fa4658520a8c211af24ec86a6f",
+      "allowed_roles": ["designer"]
+    },
+    {
+      "logical_capability": "architecture-decision",
+      "exact_name": "architecture-decision-records",
+      "source_scope": "project",
+      "source_path": ".agents/skills/architecture-decision-records",
+      "version": "1",
+      "content_digest": "sha256:f8928e30d37eb7654e18adc93c752b43e7272f88054fba5a7813b434779c50e6",
+      "allowed_roles": ["designer"]
+    },
+    {
+      "logical_capability": "architecture-visualization",
+      "exact_name": "architecture-diagrams",
+      "source_scope": "project",
+      "source_path": ".agents/skills/architecture-diagrams",
+      "version": "1",
+      "content_digest": "sha256:3896b896423c5ec5995b9a6cee6f434d8bcbf1912efb24c443686087a778b46c",
+      "allowed_roles": ["designer"],
+      "script_policy": "deny"
+    },
+    {
+      "logical_capability": "database-schema",
+      "exact_name": "database-schema-designer",
+      "source_scope": "project",
+      "source_path": ".agents/skills/database-schema-designer",
+      "version": "1",
+      "content_digest": "sha256:e485710c0bd15e047e31aa70689bae05e8f70561f0672005c01a38447ba0781b",
+      "allowed_roles": ["designer"]
+    },
+    {
+      "logical_capability": "code-quality",
+      "exact_name": "code-review-and-quality",
+      "source_scope": "project",
+      "source_path": ".agents/skills/code-review-and-quality",
+      "version": "1",
+      "content_digest": "sha256:bec431b759ff389e47b8d2c9d74e1981ff93cf5f3c36b4a3b6a71a75c250be2c",
+      "allowed_roles": ["reviewer"]
+    },
+    {
+      "logical_capability": "react-performance",
+      "exact_name": "vercel-react-best-practices",
+      "source_scope": "project",
+      "source_path": ".agents/skills/vercel-react-best-practices",
+      "version": "1",
+      "content_digest": "sha256:71ed7794962fa6e803ee83030517b5b93a9f70fbfeb431ec4535c5480a8d8355",
+      "allowed_roles": ["developer"]
+    },
+    {
+      "logical_capability": "typescript",
+      "exact_name": "typescript-best-practices",
+      "source_scope": "project",
+      "source_path": ".agents/skills/typescript-best-practices",
+      "version": "1",
+      "content_digest": "sha256:ead45ba0d67c2464c85aa1a46c76354e38153c9377968a36e836a771c0b99dbd",
+      "allowed_roles": ["developer"]
+    },
+    {
+      "logical_capability": "fastapi",
+      "exact_name": "fastapi-python",
+      "source_scope": "project",
+      "source_path": ".agents/skills/fastapi-python",
+      "version": "1",
+      "content_digest": "sha256:cd00a58e397f688897b03de5771a3885cd55da6dc36752c8d9a566c1be574b3c",
+      "allowed_roles": ["developer"]
+    },
+    {
+      "logical_capability": "debugging",
+      "exact_name": "systematic-debugging",
+      "source_scope": "project",
+      "source_path": ".agents/skills/systematic-debugging",
+      "version": "1",
+      "content_digest": "sha256:808fc5717aa88ad65efff312b11c186294d3e6ee301afb584e2f86599b137787",
+      "allowed_roles": ["developer"],
+      "script_policy": "approval_required"
+    },
+    {
+      "logical_capability": "web-security",
+      "exact_name": "owasp-top-10",
+      "source_scope": "project",
+      "source_path": ".agents/skills/owasp-top-10",
+      "version": "1",
+      "content_digest": "sha256:3102c889c3bf50d63a1e6bd0c67343b97b8a9b4d6b38d5198bd2c882da4d25fb",
+      "allowed_roles": ["security_analyst"]
+    },
+    {
+      "logical_capability": "test-strategy",
+      "exact_name": "qa-testing-strategy",
+      "source_scope": "project",
+      "source_path": ".agents/skills/qa-testing-strategy",
+      "version": "1",
+      "content_digest": "sha256:d4c93fbee3650bb01b68c2ff7d24dd492597c2a3398808f4d52df3361517413e",
+      "allowed_roles": ["tester"]
+    },
+    {
+      "logical_capability": "python-testing",
+      "exact_name": "pytest-skill",
+      "source_scope": "project",
+      "source_path": ".agents/skills/pytest-skill",
+      "version": "1",
+      "content_digest": "sha256:771b4f0c803eec80b3c6682cdcb7f6561698ec0534261d893a5e41361a9d2fa2",
+      "allowed_roles": ["tester"]
+    },
+    {
+      "logical_capability": "api-contract",
+      "exact_name": "api-contract-testing",
+      "source_scope": "project",
+      "source_path": ".agents/skills/api-contract-testing",
+      "version": "1",
+      "content_digest": "sha256:d12944381add9009ce37d6cb2d8c9e496513d3dfb7aa7de2dfad7d26b68a0efc",
+      "allowed_roles": ["tester"],
+      "script_policy": "deny"
+    },
+    {
+      "logical_capability": "minimal-implementation",
+      "exact_name": "ponytail",
+      "source_scope": "user",
+      "source_path": "~/.codex/skills/ponytail",
+      "version": "1",
+      "content_digest": "sha256:d11df477b1a4e807155a7e578b135a4d9c52beef06eb3a44322940c331a06942",
+      "allowed_roles": ["developer", "implementation_worker"]
+    },
+    {
+      "logical_capability": "overengineering-review",
+      "exact_name": "ponytail-review",
+      "source_scope": "user",
+      "source_path": "~/.codex/skills/ponytail-review",
+      "version": "1",
+      "content_digest": "sha256:40df33b58fc6ef889b93585733feb9566b76e9586efa7f376785c1e995197ac0",
+      "allowed_roles": ["reviewer"]
+    },
+    {
+      "logical_capability": "browser-e2e",
+      "exact_name": "playwright",
+      "source_scope": "user",
+      "source_path": "~/.codex/skills/playwright",
+      "version": "1",
+      "content_digest": "sha256:0ffaabcc8e0990627c4725f18bf1c7955534a796c1c199e872909de2013ce6a8",
+      "allowed_roles": ["tester"]
+    },
+    {
+      "logical_capability": "astryx-xds-ui",
+      "exact_name": "astryx",
+      "source_scope": "user",
+      "source_path": "~/.codex/skills/astryx",
+      "version": "1",
+      "content_digest": "sha256:b94467f69b68af99e4f1cf54784756ea28fceb9c8f5bae77ba09396e32b95909",
+      "allowed_roles": ["developer"],
+      "conflict_group": "primary-ui-design"
+    },
+    {
+      "logical_capability": "frontend-design",
+      "exact_name": "design-taste-frontend",
+      "source_scope": "user",
+      "source_path": "~/.agents/skills/design-taste-frontend",
+      "version": "1",
+      "content_digest": "sha256:a23a9e4e74a87e3f458d53cbff60adbc666e7a1e8633d43f9e213111e48f69b0",
+      "allowed_roles": ["developer"],
+      "conflict_group": "primary-ui-design"
+    },
+    {
+      "logical_capability": "frontend-design",
+      "exact_name": "gpt-taste",
+      "source_scope": "user",
+      "source_path": "~/.agents/skills/gpt-taste",
+      "version": "1",
+      "content_digest": "sha256:47f55a2e68071dd261e39420a4b289434d2f673af3e76a64827972d0c1265999",
+      "allowed_roles": ["developer"],
+      "conflict_group": "primary-ui-design"
+    },
+    {
+      "logical_capability": "frontend-design",
+      "exact_name": "image-to-code",
+      "source_scope": "user",
+      "source_path": "~/.agents/skills/image-to-code",
+      "version": "1",
+      "content_digest": "sha256:d61b549ce57062991d07003e2e99138b992941d6800d0a57368d348c62c24d3b",
+      "allowed_roles": ["developer"],
+      "conflict_group": "primary-ui-design"
+    },
+    {
+      "logical_capability": "openai-docs",
+      "exact_name": "openai-docs",
+      "source_scope": "system",
+      "source_path": "~/.codex/skills/.system/openai-docs",
+      "version": "1",
+      "content_digest": "sha256:9914a79e6e1bd70d780b777e9019677af0eba60bbdfac3b7fe9b0407f16b5cc4",
+      "allowed_roles": ["documentation_researcher"]
+    },
+    {
+      "logical_capability": "general-web-research",
+      "exact_name": "exa-web-search-free",
+      "source_scope": "user",
+      "source_path": "~/.agents/skills/exa-web-search-free",
+      "version": "1",
+      "content_digest": "sha256:878e35f9c0a0d50c314fab9f44d1c9371d840a05047b8b2d9557adbd3721b8c6",
+      "allowed_roles": ["documentation_researcher"]
+    },
+    {
+      "logical_capability": "binary-analysis",
+      "exact_name": "ghidra-cli-analysis",
+      "source_scope": "user",
+      "source_path": "~/.agents/skills/ghidra-cli-analysis",
+      "version": "1",
+      "content_digest": "sha256:16d02b441b58657b2a9eb6ecac14e0f68d6e8dc7fddd43a22285b959c84d0a2c",
+      "allowed_roles": ["security_analyst"]
+    }
+  ]
+}
