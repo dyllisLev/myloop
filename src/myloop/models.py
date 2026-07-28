@@ -105,6 +105,11 @@ class AgentRun:
     session_id: str | None = None
     codex_agent_id: str | None = None
     depth: int = 1
+    model: str | None = None
+    model_reasoning_effort: str | None = None
+    model_tier: int = 0
+    model_selection_source: str | None = None
+    model_escalation_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)

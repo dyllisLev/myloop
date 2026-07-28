@@ -10,6 +10,8 @@ When `$myloop` is invoked:
 - Do not install an external Skill during a Run.
 - Keep main included active Agents at 10 or less by default and never above 20.
 - Do not delegate beyond depth 2 or create unbounded recursive work.
+- Use the registered Run's model tier for every child. Only OP may raise a
+  child Run to a higher approved tier, with a policy-approved reason.
 - Keep Reviewer and Tester groups isolated and delay peer report visibility.
 - Freeze ReviewCriteria before Review and TestCriteria before Development.
 - Do not add production logic solely to satisfy review or tests.

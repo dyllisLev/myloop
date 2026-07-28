@@ -3,7 +3,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from myloop.adapters import execute_codex_plan, prepare_strict_launch
+from myloop.adapters import (
+    execute_codex_plan,
+    prepare_native_spawn,
+    prepare_strict_launch,
+)
 from myloop.errors import PreflightError
 from myloop.hooks import handle
 from myloop.models import Role
@@ -61,6 +65,10 @@ class HookAndAdapterTests(unittest.TestCase):
         self.assertEqual(result, {})
 
     def test_strict_tester_plan_stages_artifact_without_source(self) -> None:
+        run = run_fixture(
+            run_id="test-run", role=Role.TESTER, group="test-a"
+        )
+        RunService(self.repo.root).register(run, task_id=self.task["task_id"])
         artifact = self.store.load_artifact(self.task["task_id"], "task-baseline")
         artifact_path = self.store.artifact_path(
             self.task["task_id"], artifact["artifact"]["artifact_id"], 1
@@ -78,8 +86,32 @@ class HookAndAdapterTests(unittest.TestCase):
         self.assertFalse(plan.source_mounted)
         self.assertEqual(len(plan.staged_inputs), 1)
         self.assertNotIn(str(self.repo.root / "src"), " ".join(plan.command))
+        self.assertEqual(plan.model, "gpt-5.6-terra")
+        self.assertEqual(plan.reasoning_effort, "medium")
+        self.assertIn("--model", plan.command)
+        self.assertIn('model_reasoning_effort="medium"', plan.command)
+
+    def test_native_spawn_plan_uses_pinned_run_selection(self) -> None:
+        run = run_fixture(
+            run_id="developer-run", role=Role.DEVELOPER, group="development"
+        )
+        run.model_tier = 1
+        run.model_escalation_reason = "complexity"
+        RunService(self.repo.root).register(run, task_id=self.task["task_id"])
+
+        plan = prepare_native_spawn(
+            root=self.repo.root, run_id="developer-run"
+        )
+
+        self.assertEqual(plan.model, "gpt-5.6-sol")
+        self.assertEqual(plan.reasoning_effort, "high")
+        self.assertEqual(plan.fork_turns, "none")
 
     def test_actual_codex_execution_is_blocked_when_doctor_fails(self) -> None:
+        run = run_fixture(
+            run_id="review-run", role=Role.REVIEWER, group="review-a"
+        )
+        RunService(self.repo.root).register(run, task_id=self.task["task_id"])
         plan = prepare_strict_launch(
             root=self.repo.root,
             task_id=self.task["task_id"],

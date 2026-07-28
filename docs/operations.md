@@ -16,6 +16,28 @@ Codex version/doctor, native spawned-thread cap을 추가로 확인한다.
 blocker가 하나라도 있으면 `adapter prepare-strict --execute`는 실제 Codex
 process를 시작하지 않는다.
 
+## 모델 tier 운영
+
+OP의 project 기본값은 `gpt-5.6-sol` / `high`다. 하위 Agent는
+`.myloop/policies/strict.yaml`의 Role별 tier 0을 사용한다. 특정 Run을
+상향하려면 등록 또는 retry 시 승인된 사유를 함께 지정한다.
+
+```bash
+scripts/myloop run register ... \
+  --model-tier 1 \
+  --escalation-reason complexity
+
+scripts/myloop retry \
+  --run-id run-blocked \
+  --model-tier 1 \
+  --escalation-reason prior_run_blocked
+```
+
+`scripts/myloop run launch-config --run-id ...`는 native spawn에 전달할
+정확한 model, reasoning_effort와 `fork_turns=none`을 반환한다. Strict
+Reviewer/Tester adapter는 등록된 Run에서 같은 값을 읽어 `codex exec`에
+전달한다. custom agent TOML에는 모델을 하드코딩하지 않는다.
+
 ## Hook 설치와 trust
 
 `.codex/hooks.json`은 SubagentStart, PreToolUse, SubagentStop, Stop에서

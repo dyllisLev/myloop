@@ -1,7 +1,7 @@
 {
   "policy": {
     "id": "codex-native-strict",
-    "version": 1,
+    "version": 2,
     "execution": {
       "design": {"instances_per_input": 1},
       "review": {
@@ -26,6 +26,98 @@
         "reviewer": {"max_helpers_per_instance": 1},
         "developer": {"max_helpers_per_instance": 4},
         "tester": {"max_helpers_per_instance": 2}
+      }
+    },
+    "model_routing": {
+      "available_models": [
+        "gpt-5.6-terra",
+        "codex-auto-review",
+        "gpt-5.6-sol"
+      ],
+      "available_reasoning_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "op": {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "high"
+      },
+      "roles": {
+        "designer": {
+          "tiers": [
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "reviewer": {
+          "tiers": [
+            {"model": "codex-auto-review", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "developer": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "tester": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "codex-auto-review", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"}
+          ]
+        },
+        "repository_explorer": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"}
+          ]
+        },
+        "documentation_researcher": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"}
+          ]
+        },
+        "security_analyst": {
+          "tiers": [
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "implementation_worker": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"}
+          ]
+        },
+        "test_worker": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "codex-auto-review", "reasoning_effort": "high"}
+          ]
+        }
+      },
+      "escalation": {
+        "authorized_role": "op",
+        "require_reason": true,
+        "allowed_reasons": [
+          "complexity",
+          "ambiguity",
+          "security_risk",
+          "critical_path",
+          "prior_run_blocked",
+          "prior_run_failed",
+          "insufficient_evidence",
+          "user_requested"
+        ]
       }
     },
     "isolation": {

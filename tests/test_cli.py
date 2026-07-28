@@ -74,6 +74,49 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertGreaterEqual(audit["count"], 2)
 
+    def test_op_selects_subagent_tier_and_gets_native_launch_config(self) -> None:
+        request = self.repo.root / "request.md"
+        request.write_text("Implement one critical behavior.", encoding="utf-8")
+        self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-model",
+        )
+        code, run = self.invoke(
+            "run",
+            "register",
+            "--task-id",
+            "task-model",
+            "--run-id",
+            "run-designer",
+            "--role",
+            "designer",
+            "--profile-version",
+            "designer-v1",
+            "--isolation-group-id",
+            "design",
+            "--resolved-skill-set-digest",
+            "sha256:" + "c" * 64,
+            "--target-artifact-digest",
+            "sha256:" + "d" * 64,
+            "--model-tier",
+            "1",
+            "--escalation-reason",
+            "complexity",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(run["model"], "gpt-5.6-sol")
+        self.assertEqual(run["model_reasoning_effort"], "xhigh")
+        _, launch = self.invoke(
+            "run", "launch-config", "--run-id", "run-designer"
+        )
+        self.assertEqual(launch["model"], "gpt-5.6-sol")
+        self.assertEqual(launch["reasoning_effort"], "xhigh")
+        self.assertEqual(launch["fork_turns"], "none")
+
     def test_report_seal_delays_publication_until_both_groups_finish(self) -> None:
         request = self.repo.root / "request.md"
         request.write_text("Review one design.", encoding="utf-8")

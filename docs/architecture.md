@@ -8,7 +8,9 @@ workflow 상태, 고정된 기준, artifact, 격리 envelope, gate와 감사 이
 결정적으로 관리한다.
 
 초기 구현은 단일 로컬 Python 프로세스와 파일 저장소를 사용한다. Web UI,
-REST API, DB, queue, 자체 model router는 만들지 않는다.
+REST API, DB, queue, 자체 model runtime은 만들지 않는다. Role tier resolver는
+Codex가 지원하는 model/reasoning override를 선택할 뿐 모델을 직접 실행하지
+않는다.
 
 ## 구성요소
 
@@ -43,6 +45,7 @@ guardrail이며 보안 경계의 전부가 아니다. strict validation에서는
 - Developer는 할당된 경로만 쓰고 private test plan을 받지 않는다.
 - Tester는 source path를 받지 않고 공개 CLI/endpoint만 받는다.
 - child permission과 skill은 parent의 집합을 넘을 수 없다.
+- 하위 Agent 모델은 Role 기본 tier로 고정하고 OP만 근거를 남겨 상향한다.
 
 Context envelope는 allowlist이고 transcript, scratchpad, private
 chain-of-thought를 artifact로 저장하지 않는다.
@@ -82,6 +85,8 @@ change request로 분류한다. retry는 기존 Run을 변경하지 않고 새 r
 - authority 없는 finding, 선택 개선, 새 요구사항, 구현 처방은 gate를 막지
   않는다.
 - blocked 환경은 product fail로 계산하지 않는다.
+- OP는 Sol/high를 기본으로 사용하고 하위 Agent는 Run에 고정된 역할별
+  model/reasoning tier를 사용한다.
 
 ## 현재 환경 제약
 

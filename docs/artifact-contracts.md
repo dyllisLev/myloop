@@ -36,6 +36,10 @@ separator로 직렬화한 SHA-256이다. file bundle은 정렬된 relative path�
 finding, AgentRun, policy schema는 같은 디렉터리에 있다. runtime validator는
 필수 필드, enum과 content digest를 다시 확인한다.
 
+AgentRun은 Skill과 Policy뿐 아니라 `model`, `model_reasoning_effort`,
+`model_tier`, 선택 출처와 OP 상향 사유를 고정한다. Native/Strict 실행기는
+이 필드를 다시 선택하지 않고 그대로 사용한다.
+
 RunOutcome은 completed, blocked, failed, cancelled 중 하나와 target digest,
 output artifact IDs, blocking reason, denied capability, recommendation을
 구조화해 반환한다. bare `BLOCKED` 문자열은 허용하지 않는다.

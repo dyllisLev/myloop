@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from myloop.config import load_policy
 from myloop.errors import ConflictError, TransitionError, ValidationError
+from myloop.model_routing import select_model
 from myloop.models import (
     AgentRun,
     DelegationPolicy,
@@ -71,6 +72,25 @@ class RunService:
         )
         if run.policy_version != policy["version"]:
             raise ValidationError("Run policy version does not match frozen policy")
+        selection = select_model(
+            policy,
+            role=run.role,
+            tier=run.model_tier,
+            escalation_reason=run.model_escalation_reason,
+        )
+        if run.model is not None and run.model != selection.model:
+            raise ValidationError("Run model does not match the selected policy tier")
+        if (
+            run.model_reasoning_effort is not None
+            and run.model_reasoning_effort != selection.reasoning_effort
+        ):
+            raise ValidationError(
+                "Run reasoning effort does not match the selected policy tier"
+            )
+        run.model = selection.model
+        run.model_reasoning_effort = selection.reasoning_effort
+        run.model_selection_source = selection.source
+        run.model_escalation_reason = selection.escalation_reason
         top_level_stage = {
             Role.DESIGNER: "design",
             Role.REVIEWER: "review",
@@ -118,6 +138,11 @@ class RunService:
                 "run_id": run.run_id,
                 "role": run.role.value,
                 "isolation_group_id": run.isolation_group_id,
+                "model": run.model,
+                "model_reasoning_effort": run.model_reasoning_effort,
+                "model_tier": run.model_tier,
+                "model_selection_source": run.model_selection_source,
+                "model_escalation_reason": run.model_escalation_reason,
             }
         )
         return run
@@ -161,12 +186,20 @@ class RunService:
             self.store.save_task(task)
         return run
 
-    def retry(self, run_id: str, *, new_run_id: str | None = None) -> AgentRun:
+    def retry(
+        self,
+        run_id: str,
+        *,
+        new_run_id: str | None = None,
+        model_tier: int | None = None,
+        escalation_reason: str | None = None,
+    ) -> AgentRun:
         original_document = self.store.load_run(run_id)
         original = AgentRun.from_dict(
             {
                 key: original_document[key]
                 for key in AgentRun.__dataclass_fields__
+                if key in original_document
             }
         )
         if original.status not in {
@@ -175,6 +208,20 @@ class RunService:
             RunStatus.TIMED_OUT,
         }:
             raise TransitionError("only blocked, failed, or timed-out Runs can retry")
+        next_tier = original.model_tier if model_tier is None else model_tier
+        if next_tier < original.model_tier:
+            raise ValidationError("retry model tier may not be downgraded")
+        next_reason = (
+            original.model_escalation_reason
+            if model_tier is None or model_tier == original.model_tier
+            else escalation_reason
+        )
+        select_model(
+            load_policy(self.root),
+            role=original.role,
+            tier=next_tier,
+            escalation_reason=next_reason,
+        )
         original_document["status"] = RunStatus.SUPERSEDED.value
         original_document["updated_at"] = utc_now()
         self.store.save_run(original_document)
@@ -186,6 +233,11 @@ class RunService:
             status=RunStatus.QUEUED,
             session_id=None,
             codex_agent_id=None,
+            model=None,
+            model_reasoning_effort=None,
+            model_selection_source=None,
+            model_tier=next_tier,
+            model_escalation_reason=next_reason,
         )
         return self.register(retry_run, task_id=original_document["task_id"])
 

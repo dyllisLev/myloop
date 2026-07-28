@@ -112,6 +112,11 @@ def static_checks(root: Path) -> list[Check]:
             ],
             "default_agent_target": value["delegation"]["default_max_active_agents"],
             "max_depth": value["delegation"]["max_depth"],
+            "op_model": value["model_routing"]["op"]["model"],
+            "op_reasoning_effort": value["model_routing"]["op"][
+                "reasoning_effort"
+            ],
+            "model_routed_roles": sorted(value["model_routing"]["roles"]),
         }
 
     checks.append(_check("policy.strict", policy))
@@ -130,6 +135,10 @@ def static_checks(root: Path) -> list[Check]:
     def codex_config() -> tuple[str, Any]:
         with (root / ".codex/config.toml").open("rb") as handle:
             value = tomllib.load(handle)
+        if value.get("model") != "gpt-5.6-sol":
+            raise ValidationError("project OP model must be gpt-5.6-sol")
+        if value.get("model_reasoning_effort") != "high":
+            raise ValidationError("project OP reasoning effort must be high")
         features = value.get("features", {})
         if features.get("multi_agent") is not True:
             raise ValidationError("project config must enable multi_agent")
@@ -148,6 +157,8 @@ def static_checks(root: Path) -> list[Check]:
             "multi_agent_v2_enabled": True,
             "native_total_thread_cap": total_cap,
             "cap_includes_primary": True,
+            "op_model": value["model"],
+            "op_reasoning_effort": value["model_reasoning_effort"],
         }
 
     checks.append(_check("codex.project_config", codex_config))
@@ -170,6 +181,14 @@ def static_checks(root: Path) -> list[Check]:
                 raise ValidationError(
                     f"custom agent fields are missing: {expected}",
                     details=sorted(missing),
+                )
+            pinned_model_fields = sorted(
+                {"model", "model_reasoning_effort"} & value.keys()
+            )
+            if pinned_model_fields:
+                raise ValidationError(
+                    f"custom agent must leave model selection to OP: {expected}",
+                    details=pinned_model_fields,
                 )
             if value["name"] in names:
                 raise ValidationError(f"duplicate custom agent name: {value['name']}")

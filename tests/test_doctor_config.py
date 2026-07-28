@@ -17,6 +17,14 @@ class DoctorConfigTests(unittest.TestCase):
         self.assertEqual(check.status, "ok")
         self.assertEqual(check.details["native_total_thread_cap"], 20)
         self.assertTrue(check.details["multi_agent_v2_enabled"])
+        self.assertEqual(check.details["op_model"], "gpt-5.6-sol")
+        self.assertEqual(check.details["op_reasoning_effort"], "high")
+
+    def test_custom_agents_leave_model_selection_to_op(self) -> None:
+        for path in (PROJECT_ROOT / ".codex/agents").glob("*.toml"):
+            contents = path.read_text(encoding="utf-8")
+            self.assertNotRegex(contents, r"(?m)^model\s*=")
+            self.assertNotRegex(contents, r"(?m)^model_reasoning_effort\s*=")
 
 
 if __name__ == "__main__":

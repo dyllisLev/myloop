@@ -58,7 +58,7 @@ class ModelAndRunTests(unittest.TestCase):
 
     def test_run_pins_skill_digest_and_policy_version(self) -> None:
         run = run_fixture(run_id="run-pin", role=Role.DESIGNER, group="design")
-        self.assertEqual(run.policy_version, 1)
+        self.assertEqual(run.policy_version, 2)
         self.assertEqual(run.resolved_skill_set_digest, "sha256:" + "c" * 64)
 
     def test_active_agent_limit_includes_primary(self) -> None:

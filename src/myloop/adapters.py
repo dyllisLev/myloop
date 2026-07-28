@@ -12,6 +12,24 @@ from myloop.storage import WorkspaceStore
 
 
 @dataclass(frozen=True)
+class NativeSpawnPlan:
+    run_id: str
+    agent_type: str
+    model: str
+    reasoning_effort: str
+    fork_turns: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "agent_type": self.agent_type,
+            "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
+            "fork_turns": self.fork_turns,
+        }
+
+
+@dataclass(frozen=True)
 class CodexLaunchPlan:
     mode: str
     run_id: str
@@ -19,6 +37,8 @@ class CodexLaunchPlan:
     command: list[str]
     staged_inputs: list[str]
     source_mounted: bool
+    model: str
+    reasoning_effort: str
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -28,7 +48,26 @@ class CodexLaunchPlan:
             "command": self.command,
             "staged_inputs": self.staged_inputs,
             "source_mounted": self.source_mounted,
+            "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
         }
+
+
+def prepare_native_spawn(*, root: Path, run_id: str) -> NativeSpawnPlan:
+    run = WorkspaceStore(root).load_run(run_id)
+    if run.get("status") != "QUEUED":
+        raise ValidationError("native spawn requires a QUEUED Run")
+    model = run.get("model")
+    reasoning_effort = run.get("model_reasoning_effort")
+    if not isinstance(model, str) or not isinstance(reasoning_effort, str):
+        raise ValidationError("Run must pin model and reasoning effort before spawn")
+    return NativeSpawnPlan(
+        run_id=run_id,
+        agent_type=run["role"],
+        model=model,
+        reasoning_effort=reasoning_effort,
+        fork_turns="none",
+    )
 
 
 def prepare_strict_launch(
@@ -47,6 +86,19 @@ def prepare_strict_launch(
             "strict staged-session adapter currently supports Reviewer and Tester only"
         )
     store = WorkspaceStore(root)
+    run = store.load_run(run_id)
+    if run.get("status") != "QUEUED":
+        raise ValidationError("strict launch requires a QUEUED Run")
+    if run.get("role") != role:
+        raise ValidationError("strict launch role does not match the registered Run")
+    if run.get("isolation_group_id") != isolation_group_id:
+        raise ValidationError(
+            "strict launch isolation group does not match the registered Run"
+        )
+    model = run.get("model")
+    reasoning_effort = run.get("model_reasoning_effort")
+    if not isinstance(model, str) or not isinstance(reasoning_effort, str):
+        raise ValidationError("Run must pin model and reasoning effort before launch")
     group_root = (
         store.control
         / "private"
@@ -87,6 +139,10 @@ def prepare_strict_launch(
         "--ephemeral",
         "--ignore-user-config",
         "--json",
+        "--model",
+        model,
+        "--config",
+        f'model_reasoning_effort="{reasoning_effort}"',
         "--sandbox",
         "read-only" if role in {"reviewer", "tester"} else "workspace-write",
         "--output-schema",
@@ -102,6 +158,8 @@ def prepare_strict_launch(
         command=command,
         staged_inputs=staged,
         source_mounted=False,
+        model=model,
+        reasoning_effort=reasoning_effort,
     )
 
 

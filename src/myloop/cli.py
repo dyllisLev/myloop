@@ -8,7 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 from myloop.config import load_policy
-from myloop.adapters import execute_codex_plan, prepare_strict_launch
+from myloop.adapters import (
+    execute_codex_plan,
+    prepare_native_spawn,
+    prepare_strict_launch,
+)
 from myloop.criteria import CriteriaService
 from myloop.doctor import report
 from myloop.errors import MyLoopError, PermissionDenied, ValidationError
@@ -215,6 +219,8 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
             resolved_skill_set_digest=args.resolved_skill_set_digest,
             target_artifact_digest=args.target_artifact_digest,
             depth=args.depth,
+            model_tier=args.model_tier,
+            model_escalation_reason=args.escalation_reason,
         )
         registered = service.register(run, task_id=args.task_id)
         stage = _stage_for_role(args.role)
@@ -226,6 +232,8 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
         return registered.to_dict()
     if args.run_command == "status":
         return service.update_status(args.run_id, RunStatus(args.status))
+    if args.run_command == "launch-config":
+        return prepare_native_spawn(root=root, run_id=args.run_id).to_dict()
     raise AssertionError(args.run_command)
 
 
@@ -498,7 +506,11 @@ def cmd_gate(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_retry(args: argparse.Namespace) -> dict[str, Any]:
-    return RunService(_root(args)).retry(args.run_id).to_dict()
+    return RunService(_root(args)).retry(
+        args.run_id,
+        model_tier=args.model_tier,
+        escalation_reason=args.escalation_reason,
+    ).to_dict()
 
 
 def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
@@ -587,15 +599,20 @@ def build_parser() -> argparse.ArgumentParser:
     register.add_argument("--parent-run-id")
     register.add_argument("--context-envelope-digest", default="pending")
     register.add_argument("--workflow-version", type=int, default=1)
-    register.add_argument("--policy-version", type=int, default=1)
+    register.add_argument("--policy-version", type=int, default=2)
     register.add_argument("--resolved-skill-set-digest", required=True)
     register.add_argument("--target-artifact-digest")
     register.add_argument("--depth", type=int, default=1)
+    register.add_argument("--model-tier", type=int, default=0)
+    register.add_argument("--escalation-reason")
     _add_json_flag(register)
     run_status = run_sub.add_parser("status")
     run_status.add_argument("--run-id", required=True)
     run_status.add_argument("--status", choices=[item.value for item in RunStatus], required=True)
     _add_json_flag(run_status)
+    launch_config = run_sub.add_parser("launch-config")
+    launch_config.add_argument("--run-id", required=True)
+    _add_json_flag(launch_config)
 
     context = sub.add_parser("context")
     context_sub = context.add_subparsers(dest="context_command", required=True)
@@ -662,6 +679,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     retry = sub.add_parser("retry")
     retry.add_argument("--run-id", required=True)
+    retry.add_argument("--model-tier", type=int)
+    retry.add_argument("--escalation-reason")
     _add_json_flag(retry)
 
     audit = sub.add_parser("audit")

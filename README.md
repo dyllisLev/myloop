@@ -2,7 +2,8 @@
 
 MyLoop는 Codex가 실행 기반을 담당하고, 로컬 하네스가 역할, workflow,
 artifact, 격리, 고정 기준과 결정적 gate를 관리하는 개발 루프다. 별도
-Agent platform, API server, UI, DB, queue 또는 model router를 만들지 않는다.
+Agent platform, API server, UI, DB, queue 또는 별도 model runtime service를
+만들지 않는다. 모델 선택은 Codex가 지원하는 Run별 override만 사용한다.
 
 ## 요구 환경
 
@@ -67,7 +68,31 @@ myloop run register \
   --isolation-group-id design-1 \
   --resolved-skill-set-digest sha256:... \
   --json
+
+myloop run launch-config \
+  --run-id run-designer-1 \
+  --json
 ```
+
+Role tier 0이 기본값이다. 복잡도, 보안 위험, 이전 Run 실패처럼 Policy가
+허용한 사유가 있을 때만 OP가 특정 하위 Agent를 상향한다.
+
+```bash
+myloop run register \
+  --task-id task-id \
+  --run-id run-developer-1 \
+  --role developer \
+  --profile-version developer-v1 \
+  --isolation-group-id development-1 \
+  --resolved-skill-set-digest sha256:... \
+  --target-artifact-digest sha256:... \
+  --model-tier 1 \
+  --escalation-reason complexity \
+  --json
+```
+
+OP 자체의 project 기본값은 `gpt-5.6-sol` / `high`다. 하위 Agent는 역할별
+기본 모델을 사용하며, custom agent TOML에 모델을 하드코딩하지 않는다.
 
 Codex에서는 다음처럼 시작한다.
 
@@ -87,7 +112,7 @@ myloop validate-static
 myloop task create|status|pause|resume|cancel|complete
 myloop next
 myloop criteria freeze-review|freeze-test
-myloop run register|status
+myloop run register|status|launch-config
 myloop context build
 myloop artifact validate|seal
 myloop finding evaluate

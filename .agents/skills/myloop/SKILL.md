@@ -17,17 +17,23 @@ test finding yourself.
    and never above 20. Never delegate past depth 2.
 6. Resolve the role's Skill set before registering a Run. Never install a Skill
    during a Run.
-7. Register independent Reviewer/Tester Runs with different session, Run,
+7. Register every subagent Run at its role's model tier 0 by default. Only OP
+   may select a higher approved tier, and every escalation must include one
+   policy-approved reason. Never let a child choose or lower its own tier.
+   Use `myloop run launch-config` and pass its exact model, reasoning effort,
+   and `fork_turns` values to native spawn. Strict launch reads the same values
+   from the registered Run.
+8. Register independent Reviewer/Tester Runs with different session, Run,
    isolation-group, scratch, credential, and environment identifiers.
-8. Build an allowlist Context Envelope. Do not pass transcript, scratchpad, or
+9. Build an allowlist Context Envelope. Do not pass transcript, scratchpad, or
    private chain-of-thought.
-9. Seal outputs before exposing them. Do not reveal a peer report until every
+10. Seal outputs before exposing them. Do not reveal a peer report until every
    peer Run is sealed.
-10. Freeze TestCriteria and group-private test seeds after Review passes and
+11. Freeze TestCriteria and group-private test seeds after Review passes and
     before Development starts.
-11. Let the harness evaluate finding eligibility and gates. Preserve raw
+12. Let the harness evaluate finding eligibility and gates. Preserve raw
     findings. Route rework by defect type.
-12. Complete only after deterministic Review and Test gates pass.
+13. Complete only after deterministic Review and Test gates pass.
 
 Pause, resume, cancel, retry, and audit only through the CLI. A retry must use a
 new Run and session and identify the superseded Run.

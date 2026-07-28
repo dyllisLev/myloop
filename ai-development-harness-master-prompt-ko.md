@@ -172,10 +172,17 @@ agent_run:
   policy_version:
   resolved_skill_digests:
   target_artifact_digest:
+  model:
+  model_reasoning_effort:
+  model_tier:
+  model_selection_source: role_default | op_escalation
+  model_escalation_reason:
   status:
 ```
 
-retry는 기존 Run을 변경하지 않고 새로운 Run을 생성한다.
+Run 등록 시 실제 모델, 추론 레벨과 선택 근거를 Policy에서 resolve하여
+고정한다. retry는 기존 Run을 변경하지 않고 새로운 Run을 생성하며 모델
+tier를 유지하거나 OP가 상향할 수 있지만 하향할 수 없다.
 
 ### 2.7 Skill
 
@@ -378,6 +385,42 @@ Developer 하위 Agent가 병렬로 코드를 수정할 때 다음을 강제한�
 - 충돌 가능 작업은 별도 Git worktree를 사용한다.
 - Worker는 직접 통합하거나 다음 Workflow Role을 호출하지 않는다.
 - Developer Lead가 통합, 빌드, 테스트, 최종 manifest를 책임진다.
+
+### 4.6 모델과 추론 레벨 라우팅
+
+OP는 project 기본값으로 `gpt-5.6-sol`과 `high` 추론을 사용한다. 하위
+Agent가 모두 OP와 같은 모델을 상속하도록 두지 않는다. 각 Role은 Policy에
+순서가 있는 승인 tier 목록을 가지며 tier 0을 기본값으로 사용한다.
+
+OP만 개별 하위 Agent Run의 tier를 상향할 수 있다. 상향 시 Policy가 허용한
+사유를 기록해야 하고, 하위 Agent 자신이나 Worker는 모델을 변경할 수 없다.
+임의 모델 문자열 대신 승인 tier를 선택한다.
+
+```yaml
+model_routing:
+  op:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  roles:
+    developer:
+      tiers:
+        - {model: gpt-5.6-terra, reasoning_effort: medium}
+        - {model: gpt-5.6-sol, reasoning_effort: high}
+        - {model: gpt-5.6-sol, reasoning_effort: xhigh}
+    reviewer:
+      tiers:
+        - {model: codex-auto-review, reasoning_effort: high}
+        - {model: gpt-5.6-sol, reasoning_effort: high}
+  escalation:
+    authorized_role: op
+    require_reason: true
+```
+
+Native subagent는 등록된 Run의 선택값을 explicit spawn override로 받는다.
+데이터 격리를 위해 full parent history를 전달하지 않는다. Strict
+Reviewer/Tester session은 같은 값을 `codex exec --model`과
+`model_reasoning_effort` override로 받는다. 실제 선택값은 AgentRun과 감사
+로그에 저장한다.
 
 ---
 
@@ -1520,7 +1563,9 @@ sandbox_mode = "read-only"
 
 역할에 따라 permission profile, MCP, Skill 설정을 좁힌다.
 
-custom agent 파일에 실제 모델명을 필수로 하드코딩하지 않는다. 명시하지 않으면 부모 또는 project 설정을 상속한다.
+custom agent 파일에 실제 모델명을 하드코딩하지 않는다. 모델을 파일에
+고정하면 OP의 Run별 상향 선택보다 우선할 수 있기 때문이다. OP는
+ModelRoutingPolicy로 선택한 값을 Agent 생성 시 명시적으로 전달한다.
 
 ---
 
@@ -1529,7 +1574,7 @@ custom agent 파일에 실제 모델명을 필수로 하드코딩하지 않는�
 ```yaml
 policy:
   id: codex-native-strict
-  version: 1
+  version: 2
 
   execution:
     design:
@@ -1559,6 +1604,23 @@ policy:
         max_helpers_per_instance: 4
       tester:
         max_helpers_per_instance: 2
+
+  model_routing:
+    op:
+      model: gpt-5.6-sol
+      reasoning_effort: high
+    roles:
+      designer:
+        tiers:
+          - {model: gpt-5.6-sol, reasoning_effort: high}
+          - {model: gpt-5.6-sol, reasoning_effort: xhigh}
+      developer:
+        tiers:
+          - {model: gpt-5.6-terra, reasoning_effort: medium}
+          - {model: gpt-5.6-sol, reasoning_effort: high}
+    escalation:
+      authorized_role: op
+      require_reason: true
 
   isolation:
     review_groups_share_data: false
@@ -1620,6 +1682,7 @@ myloop task resume
 myloop task cancel
 myloop next
 myloop run register
+myloop run launch-config
 myloop context build
 myloop artifact validate
 myloop artifact seal
@@ -1635,6 +1698,8 @@ CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사�
 
 - 상태 전이 검증
 - Policy와 version pinning
+- Role 기본 model tier resolve와 OP 상향 사유 검증
+- AgentRun에 실제 model/reasoning 선택값 고정
 - Agent/Skill/Criteria digest 기록
 - Artifact schema와 digest 검증
 - finding blocking eligibility 계산
@@ -1748,6 +1813,16 @@ CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사�
 43. 같은 catalog, binding, Task Domain 입력은 같은 `ResolvedSkillSet` digest를 만든다.
 44. 충돌 그룹에 속한 UI style Skill 두 개를 동시에 선택하면 Run 시작이 거부된다.
 45. 하위 Worker의 resolved Skill 집합이 Lead의 허용 범위를 초과할 수 없다.
+
+### 모델 라우팅
+
+46. OP project 기본 모델은 `gpt-5.6-sol`이고 기본 추론은 `high`다.
+47. 하위 Agent Role 기본값이 모두 `gpt-5.6-sol`로 고정되지 않는다.
+48. OP는 허용된 사유와 tier를 사용해 특정 하위 Agent Run을 상향할 수 있다.
+49. 사유 없는 상향과 승인 범위를 넘는 tier가 거부된다.
+50. retry는 기존 model tier보다 하향할 수 없다.
+51. Native spawn과 Strict launch는 AgentRun에 고정된 모델·추론값을 사용한다.
+52. custom agent TOML은 OP의 Run별 선택을 막는 모델값을 하드코딩하지 않는다.
 
 ---
 

@@ -6,6 +6,7 @@ from typing import Any
 
 from myloop.canonical import content_digest
 from myloop.errors import ValidationError
+from myloop.model_routing import validate_model_routing
 from myloop.models import DelegationPolicy
 
 
@@ -35,7 +36,15 @@ def load_policy(root: Path) -> dict[str, Any]:
 
 
 def validate_policy(policy: dict[str, Any]) -> None:
-    required = {"id", "version", "execution", "delegation", "isolation", "gates"}
+    required = {
+        "id",
+        "version",
+        "execution",
+        "delegation",
+        "model_routing",
+        "isolation",
+        "gates",
+    }
     missing = sorted(required - policy.keys())
     if missing:
         raise ValidationError("policy fields are missing", details={"missing": missing})
@@ -47,6 +56,8 @@ def validate_policy(policy: dict[str, Any]) -> None:
         raise ValidationError("default active Agent target may not exceed 10")
     if delegation.max_depth > 2:
         raise ValidationError("delegation depth may not exceed 2")
+
+    validate_model_routing(policy)
 
     for stage in ("review", "test"):
         execution = policy["execution"][stage]

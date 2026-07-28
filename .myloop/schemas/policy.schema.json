@@ -6,7 +6,19 @@
   "properties": {
     "policy": {
       "type": "object",
-      "required": ["id", "version", "execution", "delegation", "isolation", "gates", "scope_control", "rework"]
+      "required": ["id", "version", "execution", "delegation", "model_routing", "isolation", "gates", "scope_control", "rework"],
+      "properties": {
+        "model_routing": {
+          "type": "object",
+          "required": [
+            "available_models",
+            "available_reasoning_efforts",
+            "op",
+            "roles",
+            "escalation"
+          ]
+        }
+      }
     }
   }
 }

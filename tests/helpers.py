@@ -56,7 +56,7 @@ def run_fixture(
         supersedes_run_id=None,
         context_envelope_digest="sha256:" + "b" * 64,
         workflow_version=1,
-        policy_version=1,
+        policy_version=2,
         resolved_skill_set_digest="sha256:" + "c" * 64,
         target_artifact_digest=target,
         status=RunStatus(status),
