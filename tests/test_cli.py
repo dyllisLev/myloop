@@ -57,7 +57,51 @@ class CliTests(unittest.TestCase):
         self.assertTrue((self.repo.root / ".codex/agents/reviewer.toml").is_file())
         self.assertTrue((self.repo.root / "src/myloop/cli.py").is_file())
         self.assertTrue((self.repo.root / "scripts/myloop-hook").is_file())
+        self.assertTrue(
+            (
+                self.repo.root
+                / "ai-development-harness-master-prompt-ko.md"
+            ).is_file()
+        )
+        self.assertTrue(
+            (
+                self.repo.root
+                / ".myloop/private/install-manifest.json"
+            ).is_file()
+        )
         self.assertGreater(len(initialized["copied"]), 0)
+
+    def test_upgrade_cli_plans_before_forced_legacy_replacement(self) -> None:
+        workflow = self.repo.root / ".myloop/workflows/default.yaml"
+        workflow.write_text('{"legacy": true}\n', encoding="utf-8")
+        agents = self.repo.root / "AGENTS.md"
+        agents.write_text("project-owned\n", encoding="utf-8")
+
+        code, planned = self.invoke(
+            "upgrade", "--template", str(PROJECT_ROOT)
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(planned["status"], "planned")
+        self.assertTrue(planned["requires_force"])
+        self.assertEqual(workflow.read_text(encoding="utf-8"), '{"legacy": true}\n')
+
+        code, blocked = self.invoke(
+            "upgrade", "--template", str(PROJECT_ROOT), "--apply"
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(blocked["status"], "conflicts")
+
+        code, upgraded = self.invoke(
+            "upgrade",
+            "--template",
+            str(PROJECT_ROOT),
+            "--apply",
+            "--force",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(upgraded["status"], "upgraded")
+        self.assertEqual(agents.read_text(encoding="utf-8"), "project-owned\n")
 
     def test_audit_command_returns_task_events(self) -> None:
         request = self.repo.root / "request.md"

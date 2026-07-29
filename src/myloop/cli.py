@@ -4,7 +4,6 @@ import argparse
 import base64
 import json
 import mimetypes
-import shutil
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -15,6 +14,7 @@ from myloop.adapters import (
     prepare_native_spawn,
     prepare_strict_launch,
 )
+from myloop.canonical import file_digest
 from myloop.criteria import CriteriaService
 from myloop.doctor import report
 from myloop.errors import MyLoopError, PermissionDenied, ValidationError
@@ -25,7 +25,7 @@ from myloop.isolation import (
     prepare_private_group,
     validate_role_permission,
 )
-from myloop.canonical import file_digest
+from myloop.installation import initialize_project, upgrade_project
 from myloop.models import AgentRun, PermissionSet, RunStatus, parse_role
 from myloop.runs import RunService
 from myloop.schemas import validate_artifact_content, validate_envelope
@@ -96,57 +96,25 @@ def _root(args: argparse.Namespace) -> Path:
     return Path(args.root).resolve()
 
 
-def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
-    target = _root(args)
-    template = Path(args.template).resolve() if args.template else Path(__file__).resolve().parents[2]
-    copied: list[str] = []
-    versioned = (
-        "AGENTS.md",
-        ".gitignore",
-        "pyproject.toml",
-        "src/myloop",
-        "scripts/myloop",
-        "scripts/myloop-hook",
-        ".codex",
-        ".agents/skills/myloop",
-        ".agents/skills/myloop-design",
-        ".agents/skills/myloop-review",
-        ".agents/skills/myloop-implement",
-        ".agents/skills/myloop-test",
-        ".agents/skills/myloop-artifacts",
-        ".agents/skills/myloop-scope-control",
-        ".myloop/workflows",
-        ".myloop/policies",
-        ".myloop/skills",
-        ".myloop/schemas",
+def _template_root(value: str | None) -> Path:
+    return (
+        Path(value).resolve()
+        if value
+        else Path(__file__).resolve().parents[2]
     )
-    target.mkdir(parents=True, exist_ok=True)
-    for relative in versioned:
-        source = template / relative
-        destination = target / relative
-        if not source.exists():
-            raise ValidationError(f"template component is missing: {source}")
-        if source.is_dir():
-            destination.mkdir(parents=True, exist_ok=True)
-            for member in sorted(source.rglob("*")):
-                if "__pycache__" in member.parts or member.suffix in {".pyc", ".pyo"}:
-                    continue
-                relative_member = member.relative_to(source)
-                member_destination = destination / relative_member
-                if member.is_dir():
-                    member_destination.mkdir(parents=True, exist_ok=True)
-                elif not member_destination.exists():
-                    member_destination.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(member, member_destination)
-                    copied.append(f"{relative}/{relative_member.as_posix()}")
-        else:
-            if destination.exists():
-                continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
-            copied.append(relative)
-    WorkspaceStore(target).initialize()
-    return {"status": "initialized", "root": str(target), "copied": copied}
+
+
+def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
+    return initialize_project(_root(args), _template_root(args.template))
+
+
+def cmd_upgrade(args: argparse.Namespace) -> dict[str, Any]:
+    return upgrade_project(
+        _root(args),
+        _template_root(args.template),
+        apply=args.apply,
+        force=args.force,
+    )
 
 
 def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
@@ -656,6 +624,20 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--template")
     _add_json_flag(init)
 
+    upgrade = sub.add_parser("upgrade")
+    upgrade.add_argument("--template")
+    upgrade.add_argument(
+        "--apply",
+        action="store_true",
+        help="apply the planned managed-file update",
+    )
+    upgrade.add_argument(
+        "--force",
+        action="store_true",
+        help="replace conflicting managed files after backing them up",
+    )
+    _add_json_flag(upgrade)
+
     doctor = sub.add_parser("doctor")
     _add_json_flag(doctor)
     static = sub.add_parser("validate-static")
@@ -828,6 +810,8 @@ def build_parser() -> argparse.ArgumentParser:
 def dispatch(args: argparse.Namespace) -> Any:
     if args.command == "init":
         return cmd_init(args)
+    if args.command == "upgrade":
+        return cmd_upgrade(args)
     if args.command == "doctor":
         return report(_root(args), include_runtime=True)
     if args.command == "validate-static":
@@ -871,6 +855,11 @@ def main(argv: list[str] | None = None) -> int:
             args.command in {"doctor", "validate-static"}
             and result["overall_status"] == "blocker"
         ):
+            return 2
+        if args.command == "upgrade" and result["status"] in {
+            "blocked",
+            "conflicts",
+        }:
             return 2
         return 0
     except MyLoopError as exc:

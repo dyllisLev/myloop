@@ -1576,6 +1576,28 @@ Hook은 유용한 guardrail이지만 유일한 보안 경계로 간주하지 않
 
 runtime state, private artifacts, credentials, transcripts, test evidence는 적절히 `.gitignore` 처리한다. versioned workflow, policy, schema, agent, skill은 Git에 저장한다.
 
+### 14.1 기존 프로젝트 Upgrade
+
+`myloop init`은 프로젝트 파일을 덮어쓰지 않는 최초 설치 명령이다. 이미
+초기화된 프로젝트에 새 Harness 버전을 반영할 때 `init`을 재사용하지 않고
+`myloop upgrade`를 사용한다.
+
+Upgrade는 다음 계약을 지킨다.
+
+- 기본 실행은 dry-run이며 파일을 변경하지 않는다.
+- MyLoop가 소유한 versioned 파일만 갱신한다.
+- `AGENTS.md`, `.gitignore`, `pyproject.toml`, `.codex/config.toml` 같은
+  프로젝트 소유 파일은 자동으로 덮어쓰지 않는다.
+- init 또는 이전 upgrade가 기록한 digest와 현재 파일이 일치할 때만
+  `--apply`로 자동 갱신한다.
+- 설치 manifest가 없거나 로컬 수정이 감지된 파일은 conflict로 분류한다.
+- conflict 교체는 명시적인 `--apply --force`가 있어야 하며 교체 전에
+  `.myloop/private/upgrades/` 아래에 원본을 백업한다.
+- symlink 또는 target 밖으로 해석되는 경로는 `--force`로도 갱신하지 않는다.
+- runtime task, artifact, run, audit state는 삭제하거나 변환하지 않는다.
+- 기존 Task의 고정 Workflow plan은 변경하지 않는다. 새 Workflow를
+  사용하려면 upgrade 후 새 Task를 생성한다.
+
 ---
 
 ## 15. Custom Agent 파일
@@ -1709,6 +1731,7 @@ policy:
 
 ```text
 myloop init
+myloop upgrade
 myloop task create
 myloop task status
 myloop task pause
@@ -1731,6 +1754,7 @@ CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사�
 필수 책임:
 
 - 상태 전이 검증
+- 설치 manifest 기반 versioned 파일 upgrade, conflict 감지와 백업
 - Policy와 version pinning
 - Role 기본 model tier resolve와 OP 상향 사유 검증
 - AgentRun에 실제 model/reasoning 선택값 고정
@@ -1891,6 +1915,7 @@ README에는 다음을 실제로 수행할 수 있는 명령을 제공한다.
 
 ```bash
 myloop init
+myloop upgrade
 myloop task create --request request.md
 myloop task status
 ```
