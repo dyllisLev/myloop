@@ -148,6 +148,55 @@ class CliTests(unittest.TestCase):
         self.assertEqual(imported["content"]["source_name"], "target.md")
         self.assertTrue(imported["content"]["source_digest"].startswith("sha256:"))
 
+    def test_paused_review_existing_resumes_and_freezes_review_criteria(self) -> None:
+        request = self.repo.root / "review-request.md"
+        request.write_text("Review the imported design.", encoding="utf-8")
+        target = self.repo.root / "target.md"
+        target.write_text("frozen design", encoding="utf-8")
+        code, created = self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-review-resume",
+            "--workflow-profile",
+            "review-existing",
+            "--input",
+            str(target),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(created["status"], "DESIGN_READY")
+        _, planned = self.invoke("next", "--task-id", "task-review-resume")
+        self.assertEqual(planned["action"], "freeze_review_criteria")
+
+        _, paused = self.invoke(
+            "task", "pause", "--task-id", "task-review-resume"
+        )
+        self.assertEqual(paused["status"], "PAUSED")
+        code, rejected = self.invoke(
+            "criteria", "freeze-review", "--task-id", "task-review-resume"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(rejected["error"], "validation_error")
+        self.assertIn(
+            "cannot be frozen while the task is PAUSED", rejected["message"]
+        )
+
+        _, resumed = self.invoke(
+            "task", "resume", "--task-id", "task-review-resume"
+        )
+        self.assertEqual(resumed["status"], "DESIGN_READY")
+        code, criteria = self.invoke(
+            "criteria", "freeze-review", "--task-id", "task-review-resume"
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            criteria["artifact"]["artifact_type"], "ReviewCriteria"
+        )
+        _, planned = self.invoke("next", "--task-id", "task-review-resume")
+        self.assertEqual(planned["action"], "start_review")
+
     def test_op_selects_subagent_tier_and_gets_native_launch_config(self) -> None:
         request = self.repo.root / "request.md"
         request.write_text("Implement one critical behavior.", encoding="utf-8")

@@ -15,7 +15,7 @@ from myloop.isolation import (
 )
 from myloop.models import PermissionSet, Role
 from myloop.storage import WorkspaceStore
-from myloop.workflow import TaskStatus, transition
+from myloop.workflow import TaskStatus, WorkflowService
 from tests.helpers import RepositoryFixture, run_fixture
 
 
@@ -112,12 +112,81 @@ class IsolationAndCriteriaTests(unittest.TestCase):
         with self.assertRaises(ConflictError):
             CriteriaService(self.repo.root).freeze_review(self.task["task_id"])
 
+    def test_review_criteria_cannot_freeze_after_design_starts(self) -> None:
+        WorkflowService(self.repo.root).start_current_stage(
+            self.task["task_id"], "designer"
+        )
+
+        with self.assertRaisesRegex(
+            ValidationError, "before workflow execution starts"
+        ):
+            CriteriaService(self.repo.root).freeze_review(self.task["task_id"])
+
+    def test_review_existing_can_freeze_review_criteria_at_ready_stage(self) -> None:
+        workflow = WorkflowService(self.repo.root)
+        task = workflow.create_task(
+            "Review the imported design.",
+            task_id="task-review-existing",
+            workflow_profile="review-existing",
+        )
+        self._register_input(workflow, task["task_id"])
+
+        artifact = CriteriaService(self.repo.root).freeze_review(task["task_id"])
+
+        self.assertEqual(task["status"], "DESIGN_READY")
+        self.assertEqual(artifact["artifact"]["artifact_type"], "ReviewCriteria")
+
+    def test_review_existing_requires_its_imported_input_before_freeze(self) -> None:
+        task = WorkflowService(self.repo.root).create_task(
+            "Review the imported design.",
+            task_id="task-review-missing-input",
+            workflow_profile="review-existing",
+        )
+
+        with self.assertRaisesRegex(
+            ValidationError, "inputs must be imported"
+        ):
+            CriteriaService(self.repo.root).freeze_review(task["task_id"])
+
+    def test_profile_without_review_stage_cannot_freeze_review_criteria(self) -> None:
+        task = WorkflowService(self.repo.root).create_task(
+            "Produce a concept only.",
+            task_id="task-concept-only",
+            workflow_profile="concept-design",
+        )
+
+        with self.assertRaisesRegex(ValidationError, "selected workflow"):
+            CriteriaService(self.repo.root).freeze_review(task["task_id"])
+
+    def test_test_only_can_freeze_test_criteria_at_ready_stage(self) -> None:
+        workflow = WorkflowService(self.repo.root)
+        task = workflow.create_task(
+            "Test the imported implementation.",
+            task_id="task-test-existing",
+            workflow_profile="test-only",
+        )
+        self._register_input(workflow, task["task_id"])
+
+        artifact = CriteriaService(self.repo.root).freeze_test(
+            task["task_id"],
+            verification_contract={
+                "contract_items": [
+                    {"contract_id": "VC-1", "expected_outcome": "passes"}
+                ]
+            },
+            groups=["test-a", "test-b"],
+        )
+
+        self.assertEqual(task["status"], "IMPLEMENTATION_READY")
+        self.assertEqual(artifact["artifact"]["artifact_type"], "TestCriteria")
+
     def test_test_criteria_freezes_before_development_with_private_seeds(self) -> None:
         task = self.store.load_task(self.task["task_id"])
-        task = transition(task, TaskStatus.DESIGN_RUNNING)
-        task = transition(task, TaskStatus.DESIGN_READY)
-        task = transition(task, TaskStatus.REVIEW_RUNNING)
-        task = transition(task, TaskStatus.REVIEW_PASSED)
+        task["status"] = TaskStatus.REVIEW_PASSED.value
+        task["current_stage_index"] = 2
+        task["stage_states"][0]["status"] = "COMPLETED"
+        task["stage_states"][1]["status"] = "COMPLETED"
+        task["stage_states"][2]["status"] = "READY"
         self.store.save_task(task)
         contract = {
             "design_artifact_digest": "sha256:" + "3" * 64,
@@ -276,6 +345,22 @@ class IsolationAndCriteriaTests(unittest.TestCase):
             envelope["input_artifact_ids"], ["implementation-rework"]
         )
         self.assertNotIn("target_stage", json.dumps(envelope))
+
+    def _register_input(
+        self, workflow: WorkflowService, task_id: str
+    ) -> None:
+        artifact = self.store.seal_artifact(
+            task_id=task_id,
+            artifact_type="ImportedArtifact",
+            artifact_id="input-target",
+            logical_artifact_id=f"{task_id}:input-target",
+            version=1,
+            content={"fixture": "input"},
+            producer_kind="system",
+            producer_role="op",
+            producer_run_id=None,
+        )
+        workflow.register_input(task_id, artifact)
 
 
 if __name__ == "__main__":

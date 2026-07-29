@@ -37,10 +37,7 @@ class CriteriaService:
         task = self.store.load_task(task_id)
         if task["criteria"]["review"] is not None:
             raise ConflictError("ReviewCriteria is already frozen")
-        if task["status"] != "BASELINE_READY":
-            raise ValidationError(
-                "ReviewCriteria must be frozen after baseline and before design"
-            )
+        _assert_can_freeze(task, "review")
         baseline = self.store.load_artifact(task_id, "task-baseline")["content"]
         requirement_ids = [
             item["requirement_id"] for item in baseline["requirements"]
@@ -87,10 +84,7 @@ class CriteriaService:
         task = self.store.load_task(task_id)
         if task["criteria"]["test"] is not None:
             raise ConflictError("TestCriteria is already frozen")
-        if task["status"] != "REVIEW_PASSED":
-            raise ValidationError(
-                "TestCriteria must be frozen after review and before development"
-            )
+        _assert_can_freeze(task, "test")
         contract_items = verification_contract.get("contract_items")
         if not isinstance(contract_items, list) or not contract_items:
             raise ValidationError("VerificationContract has no contract items")
@@ -159,3 +153,79 @@ class CriteriaService:
         task["criteria"]["test"] = artifact["artifact"]["content_digest"]
         self.store.save_task(task)
         return artifact
+
+
+def _assert_can_freeze(task: dict[str, Any], criteria_kind: str) -> None:
+    if "workflow_stages" not in task:
+        expected_status = {
+            "review": "BASELINE_READY",
+            "test": "REVIEW_PASSED",
+        }[criteria_kind]
+        if task["status"] != expected_status:
+            raise ValidationError(
+                f"{criteria_kind.title()}Criteria cannot be frozen in "
+                f"{task['status']} state"
+            )
+        return
+
+    if task["status"] in {
+        "PAUSING",
+        "PAUSED",
+        "CANCELLING",
+        "CANCELLED",
+        "COMPLETED",
+        "FAILED",
+    }:
+        raise ValidationError(
+            f"{criteria_kind.title()}Criteria cannot be frozen while the task "
+            f"is {task['status']}"
+        )
+
+    stages = task.get("workflow_stages", [])
+    states = task.get("stage_states", [])
+    if len(stages) != len(states):
+        raise ValidationError("workflow stage state is inconsistent")
+    required_indices = [
+        index
+        for index, stage in enumerate(stages)
+        if criteria_kind in stage.get("required_criteria", [])
+    ]
+    if not required_indices:
+        raise ValidationError(
+            f"selected workflow does not require {criteria_kind} criteria"
+        )
+    missing_inputs = max(
+        0,
+        int(task.get("required_inputs", 0))
+        - len(task.get("input_artifacts", [])),
+    )
+    if missing_inputs:
+        raise ValidationError(
+            "workflow inputs must be imported before criteria are frozen",
+            details={"missing_inputs": missing_inputs},
+        )
+
+    required_index = required_indices[0]
+    required_state = states[required_index]["status"]
+    if required_state not in {"PENDING", "READY"}:
+        raise ValidationError(
+            f"{criteria_kind.title()}Criteria must be frozen before its "
+            "required stage starts"
+        )
+    if criteria_kind == "review" and any(
+        state["status"] not in {"PENDING", "READY"}
+        for state in states[:required_index]
+    ):
+        raise ValidationError(
+            "ReviewCriteria must be frozen before workflow execution starts"
+        )
+    if (
+        criteria_kind == "test"
+        and any(
+            state["status"] != "COMPLETED"
+            for state in states[:required_index]
+        )
+    ):
+        raise ValidationError(
+            "TestCriteria prerequisites have not completed"
+        )

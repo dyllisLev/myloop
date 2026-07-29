@@ -151,6 +151,10 @@ class SkillAndVerticalSliceTests(unittest.TestCase):
             )
             self.assertEqual(review_gate.decision, "pass")
             task = transition(store.load_task("task-e2e"), TaskStatus.REVIEW_PASSED)
+            task["current_stage_index"] = 2
+            task["stage_states"][0]["status"] = "COMPLETED"
+            task["stage_states"][1]["status"] = "COMPLETED"
+            task["stage_states"][2]["status"] = "READY"
             store.save_task(task)
             test_criteria = CriteriaService(repo.root).freeze_test(
                 "task-e2e",

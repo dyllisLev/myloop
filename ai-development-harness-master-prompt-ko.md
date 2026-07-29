@@ -1026,7 +1026,12 @@ Reviewer와 Tester가 기준을 임의로 추가하지 않는다.
 
 ### 8.2 ReviewCriteria
 
-TaskBaseline이 고정된 뒤 Design 실행 전에 고정한다. Reviewer가 설계 결과를 본 뒤 새로운 차단 기준을 추가하지 못하게 한다.
+TaskBaseline과 선택한 Workflow의 필수 입력이 고정된 뒤, Review stage 실행
+전에 고정한다. `full-delivery`처럼 Design stage가 앞에 있는 profile에서는
+Reviewer가 설계 결과를 보기 전인 Design 실행 전에 고정한다.
+`review-existing`처럼 Review에서 시작하는 profile에서는 ImportedArtifact가
+고정되고 Review가 시작되기 전에 고정한다. Review stage가 없는 profile에는
+ReviewCriteria를 생성하지 않는다.
 
 필수 범주:
 
@@ -1045,7 +1050,11 @@ TaskBaseline이 고정된 뒤 Design 실행 전에 고정한다. Reviewer가 설
 
 ### 8.3 TestCriteria
 
-Review Gate 통과 후 Development 시작 전에 고정한다.
+선택한 Workflow에서 TestCriteria를 처음 요구하는 stage가 시작되기 전에
+고정한다. `full-delivery`에서는 Review Gate 통과 후 Development 시작 전에
+고정한다. `test-only`에서는 ImportedArtifact와 승인된 VerificationContract가
+고정되고 Test가 시작되기 전에 고정한다. TestCriteria를 요구하는 stage가
+없는 profile에는 TestCriteria를 생성하지 않는다.
 
 ```text
 Public Acceptance Contract
