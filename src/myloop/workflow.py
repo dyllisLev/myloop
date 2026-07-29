@@ -8,6 +8,7 @@ from uuid import uuid4
 from myloop.canonical import content_digest
 from myloop.config import load_workflows
 from myloop.errors import TransitionError, ValidationError
+from myloop.goals import GoalService
 from myloop.storage import WorkspaceStore, utc_now
 
 
@@ -227,6 +228,7 @@ class WorkflowService:
         workflow_version: int | None = None,
         policy_version: int = 1,
         workflow_profile: str | None = None,
+        goal_id: str | None = None,
     ) -> dict[str, Any]:
         if not request_text.strip():
             raise ValidationError("task request must not be empty")
@@ -245,6 +247,7 @@ class WorkflowService:
         now = utc_now()
         task = {
             "task_id": task_id,
+            "goal_id": goal_id,
             "status": TaskStatus.CREATED.value,
             "workflow_version": version,
             "workflow_profile_id": profile_id,
@@ -280,7 +283,12 @@ class WorkflowService:
             "criteria": {"review": None, "test": None},
             "history": [],
         }
-        self.store.save_task(task)
+        if goal_id is None:
+            self.store.save_task(task)
+        else:
+            with self.store.lock("goal-registry"):
+                GoalService(self.root).assert_can_attach(goal_id)
+                self.store.save_task(task)
         baseline_content = {
             "task_id": task_id,
             "request_text": request_text,
@@ -309,6 +317,7 @@ class WorkflowService:
             {
                 "event_type": "task.created",
                 "task_id": task_id,
+                "goal_id": goal_id,
                 "status": task["status"],
                 "workflow_profile_id": profile_id,
                 "workflow_plan_digest": task["workflow_plan_digest"],

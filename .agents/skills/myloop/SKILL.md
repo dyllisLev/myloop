@@ -15,12 +15,21 @@ test finding yourself.
    approval after reporting the backup behavior. Re-run both validations after
    upgrading. Do not migrate an active Task to a new Workflow plan.
 3. Do not start an Agent while either validation command has a blocker.
+   Create a MyLoop Goal only when the user explicitly asks for a persistent
+   Goal. If the native Codex Goal API is available, project the exact same
+   objective and only an explicitly requested token budget into it. Never infer
+   a Goal from an ordinary task request. Use native `get_goal` to inspect it;
+   mark it complete only when the objective is actually achieved and no work
+   remains. Mark it blocked only after the same blocker repeats for three Goal
+   turns, unless the user directly controls the Goal state.
 4. Determine the requested output and stopping point. List profiles with
    `myloop workflow list`; use the narrowest matching profile. Do not assume
    `full-delivery` merely because the request concerns software.
 5. Create or inspect the task with `myloop task create --workflow-profile ...`
-   and `myloop task status`. Import every existing target with `--input` or
-   `myloop artifact import`; never substitute the request summary for the target.
+   and `myloop task status`. Link it with `--goal-id` only when the user
+   explicitly places that Task in the Goal. Import every existing target with
+   `--input` or `myloop artifact import`; never substitute the request summary
+   for the target.
 6. Freeze only the criteria required by the selected stages, before that stage.
 7. Ask `myloop next` for the allowed role. Check the delegation budget before
    every bounded child task. Keep main included total at 10 or less by default
@@ -49,6 +58,16 @@ test finding yourself.
 Treat roles as capabilities referenced by the workflow profile, not as fixed
 positions in one universal pipeline. A registered specialist role may join a
 profile without changing this OP procedure.
+
+Goal metadata is OP-only control data, not product authority. Never place the
+Goal objective, sibling Task list, or sibling Artifacts in a Developer,
+Reviewer, or Tester Context Envelope. A Goal may pause or budget-limit new Runs,
+but it may not add requirements, Workflow stages, criteria, findings, or
+follow-up Tasks. Reviewer and Tester findings remain bounded by the current
+Task's frozen authority and never trigger Goal-wide feature work.
+
+When native token usage is available, record only the newly observed delta with
+`myloop goal record-usage`; never add a cumulative total more than once.
 
 Pause, resume, cancel, retry, and audit only through the CLI. A retry must use a
 new Run and session and identify the superseded Run.

@@ -19,6 +19,7 @@ from myloop.criteria import CriteriaService
 from myloop.doctor import report
 from myloop.errors import MyLoopError, PermissionDenied, ValidationError
 from myloop.gates import evaluate_finding, evaluate_gate
+from myloop.goals import GoalService
 from myloop.isolation import (
     SealedReportVault,
     build_context_envelope,
@@ -117,6 +118,31 @@ def cmd_upgrade(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+def cmd_goal(args: argparse.Namespace) -> dict[str, Any]:
+    service = GoalService(_root(args))
+    if args.goal_command == "create":
+        return service.create(
+            args.objective,
+            goal_id=args.goal_id,
+            token_budget=args.token_budget,
+        )
+    if args.goal_command == "status":
+        return service.status(args.goal_id)
+    if args.goal_command == "list":
+        return service.list()
+    if args.goal_command == "pause":
+        return service.pause(args.goal_id)
+    if args.goal_command == "resume":
+        return service.resume(args.goal_id)
+    if args.goal_command == "block":
+        return service.block(args.goal_id, reason=args.reason)
+    if args.goal_command == "complete":
+        return service.complete(args.goal_id)
+    if args.goal_command == "record-usage":
+        return service.record_usage(args.goal_id, tokens=args.tokens)
+    raise AssertionError(args.goal_command)
+
+
 def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
     service = WorkflowService(_root(args))
     if args.task_command == "create":
@@ -125,6 +151,7 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
             request,
             task_id=args.task_id,
             workflow_profile=args.workflow_profile,
+            goal_id=args.goal_id,
         )
         for index, path in enumerate(args.input, start=1):
             artifact = _import_input_artifact(
@@ -581,7 +608,9 @@ def cmd_retry(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
-    events = WorkspaceStore(_root(args)).audit_events(args.task_id)
+    events = WorkspaceStore(_root(args)).audit_events(
+        task_id=args.task_id, goal_id=args.goal_id
+    )
     return {"events": events, "count": len(events)}
 
 
@@ -643,12 +672,38 @@ def build_parser() -> argparse.ArgumentParser:
     static = sub.add_parser("validate-static")
     _add_json_flag(static)
 
+    goal = sub.add_parser("goal")
+    goal_sub = goal.add_subparsers(dest="goal_command", required=True)
+    goal_create = goal_sub.add_parser("create")
+    goal_create.add_argument("--objective", required=True)
+    goal_create.add_argument("--goal-id")
+    goal_create.add_argument("--token-budget", type=int)
+    _add_json_flag(goal_create)
+    goal_status = goal_sub.add_parser("status")
+    goal_status.add_argument("--goal-id")
+    _add_json_flag(goal_status)
+    goal_list = goal_sub.add_parser("list")
+    _add_json_flag(goal_list)
+    for command in ("pause", "resume", "complete"):
+        leaf = goal_sub.add_parser(command)
+        leaf.add_argument("--goal-id")
+        _add_json_flag(leaf)
+    goal_block = goal_sub.add_parser("block")
+    goal_block.add_argument("--goal-id")
+    goal_block.add_argument("--reason", required=True)
+    _add_json_flag(goal_block)
+    goal_usage = goal_sub.add_parser("record-usage")
+    goal_usage.add_argument("--goal-id")
+    goal_usage.add_argument("--tokens", type=int, required=True)
+    _add_json_flag(goal_usage)
+
     task = sub.add_parser("task")
     task_sub = task.add_subparsers(dest="task_command", required=True)
     create = task_sub.add_parser("create")
     create.add_argument("--request", required=True)
     create.add_argument("--task-id")
     create.add_argument("--workflow-profile")
+    create.add_argument("--goal-id")
     create.add_argument("--input", action="append", default=[])
     _add_json_flag(create)
     for command in ("status", "pause", "resume", "cancel", "complete"):
@@ -781,7 +836,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_json_flag(retry)
 
     audit = sub.add_parser("audit")
-    audit.add_argument("--task-id")
+    audit_filter = audit.add_mutually_exclusive_group()
+    audit_filter.add_argument("--task-id")
+    audit_filter.add_argument("--goal-id")
     _add_json_flag(audit)
 
     skills = sub.add_parser("skills")
@@ -816,6 +873,8 @@ def dispatch(args: argparse.Namespace) -> Any:
         return report(_root(args), include_runtime=True)
     if args.command == "validate-static":
         return report(_root(args), include_runtime=False)
+    if args.command == "goal":
+        return cmd_goal(args)
     if args.command == "task":
         return cmd_task(args)
     if args.command == "next":

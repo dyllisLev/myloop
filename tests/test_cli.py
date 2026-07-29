@@ -46,6 +46,49 @@ class CliTests(unittest.TestCase):
         _, cancelled = self.invoke("task", "cancel", "--task-id", "task-cli")
         self.assertEqual(cancelled["status"], "CANCELLED")
 
+    def test_goal_cli_tracks_current_goal_and_allows_detached_task(self) -> None:
+        code, goal = self.invoke(
+            "goal",
+            "create",
+            "--goal-id",
+            "goal-cli",
+            "--objective",
+            "Coordinate several tasks.",
+            "--token-budget",
+            "200",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(goal["remaining_token_budget"], 200)
+
+        request = self.repo.root / "request.md"
+        request.write_text("Create one output.", encoding="utf-8")
+        _, attached = self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-goal-cli",
+            "--goal-id",
+            "goal-cli",
+        )
+        _, detached = self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-no-goal-cli",
+        )
+        _, status = self.invoke("goal", "status")
+        _, listed = self.invoke("goal", "list")
+
+        self.assertEqual(attached["goal_id"], "goal-cli")
+        self.assertIsNone(detached["goal_id"])
+        self.assertEqual(status["task_ids"], ["task-goal-cli"])
+        self.assertEqual(listed["current_goal_id"], "goal-cli")
+        self.assertEqual(len(listed["goals"]), 1)
+
     def test_init_merges_missing_harness_files_without_overwriting(self) -> None:
         existing = self.repo.root / "AGENTS.md"
         existing.write_text("existing instructions\n", encoding="utf-8")

@@ -134,6 +134,23 @@ class ModelAndRunTests(unittest.TestCase):
                 task_id=self.task["task_id"],
             )
 
+    def test_terminal_task_stops_new_run_scheduling(self) -> None:
+        task = self.store.load_task(self.task["task_id"])
+        task["status"] = "COMPLETED"
+        self.store.save_task(task)
+
+        with self.assertRaisesRegex(
+            TransitionError, "not scheduling new Runs"
+        ):
+            RunService(self.repo.root).register(
+                run_fixture(
+                    run_id="run-after-complete",
+                    role=Role.DESIGNER,
+                    group="design",
+                ),
+                task_id=self.task["task_id"],
+            )
+
     def test_cancel_propagates_to_active_child(self) -> None:
         service = RunService(self.repo.root)
         parent = run_fixture(

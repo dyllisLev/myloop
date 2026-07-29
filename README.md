@@ -51,6 +51,23 @@ myloop next --task-id task-id
 모든 명령은 leaf command 뒤에 `--json`을 붙여 machine-readable 출력을
 낼 수 있다.
 
+여러 Task에 걸친 장기 목적이 사용자가 명시한 경우에만 Goal을 만든다.
+Task 연결도 명시적이며, Goal objective는 Task의 요구사항이나 Review/Test
+권한으로 전달되지 않는다.
+
+```bash
+myloop goal create \
+  --goal-id goal-release \
+  --objective "릴리스 준비를 완료한다" \
+  --token-budget 200000
+
+myloop task create \
+  --request request.md \
+  --goal-id goal-release
+
+myloop goal status
+```
+
 Skill set을 고정한 뒤 Run을 등록한다.
 
 ```bash
@@ -109,6 +126,7 @@ OP는 먼저 doctor와 static validation을 실행한다. 두 결과에 blocker�
 myloop init
 myloop doctor
 myloop validate-static
+myloop goal create|status|list|pause|resume|block|complete|record-usage
 myloop task create|status|pause|resume|cancel|complete
 myloop next
 myloop criteria freeze-review|freeze-test

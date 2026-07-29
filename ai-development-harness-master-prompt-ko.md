@@ -84,6 +84,7 @@ Codex가 담당한다.
 
 하네스가 담당한다.
 
+- 장기 Goal의 지속 상태와 Task 연결
 - Workflow 상태
 - 역할과 Agent Profile 등록
 - 역할별 Skill binding
@@ -96,6 +97,44 @@ Codex가 담당한다.
 - Gate 계산
 - retry, pause, cancel, rework
 - 감사 이벤트
+
+### 2.2.1 Goal
+
+Goal은 여러 Task에 걸친 사용자 소유의 장기 목적과 실행 예산을 보존하는
+상위 제어 객체다. Codex native Goal의 objective, 상태, 선택적 token budget,
+경과·사용량 개념을 차용하되 MyLoop의 감사 가능한 로컬 원본으로 저장한다.
+Codex native Goal은 같은 objective와 명시적 budget을 사용하는 실행 지속성
+투영이며 MyLoop Goal이나 Task 상태의 권위 원본이 아니다.
+Goal 원문은 `.myloop/private/goals`의 OP 전용 control data로 저장한다.
+
+```yaml
+goal:
+  goal_id:
+  objective:
+  status: ACTIVE | PAUSED | BLOCKED | COMPLETED
+  token_budget:
+  token_usage:
+  task_ids:
+  blocked_reason:
+  created_at:
+  updated_at:
+  completed_at:
+```
+
+워크스페이스에는 미완료 Goal을 하나만 둔다. Goal은 사용자가 명시적으로
+요청했을 때만 생성하고 token budget도 명시된 경우에만 설정한다. Task는
+`goal_id`를 명시했을 때만 Goal에 연결되며 Goal이 활성 상태라는 이유로 새
+Task를 자동 연결하지 않는다.
+
+Goal은 권한을 축소할 수만 있다. PAUSED/BLOCKED 상태나 소진된 budget은 새
+Run scheduling을 막지만, Goal objective는 TaskBaseline requirement,
+ReviewCriteria, TestCriteria, finding authority 또는 Workflow stage를
+추가하지 않는다. Goal 완료가 후속 Task나 stage를 자동 생성하지도 않는다.
+
+연결된 각 Task는 독립적인 Baseline, 입력 Artifact, Criteria, Context,
+Review/Test 격리, Gate와 완료 조건을 유지한다. Reviewer나 Tester가 Goal의
+넓은 목적을 근거로 새 기능을 요구하거나, finding에서 후속 개발 Task를
+자동 생성하거나, 다른 연결 Task의 Artifact·보고서를 참조할 수 없다.
 
 ### 2.3 Workflow
 
@@ -937,6 +976,11 @@ context_envelope:
 ```
 
 이전 Agent의 전체 transcript를 포함하지 않는다.
+
+`goal_id`, Goal objective, 다른 연결 Task 목록과 그 Artifact는 Context
+Envelope의 암묵적 입력이 아니다. 특정 값이 현재 TaskBaseline 또는 고정
+Artifact에 별도 권한 근거로 포함되지 않았다면 Developer, Reviewer,
+Tester와 그 하위 helper를 포함한 모든 비-OP Role에 전달하지 않는다.
 
 ### 7.2 Review 격리
 
@@ -1814,6 +1858,17 @@ CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사�
 1. Role, AgentProfileVersion, AgentRun, SkillVersion이 별도 객체다.
 2. 같은 Reviewer Profile로 두 독립 Run을 생성한다.
 3. Agent Run은 resolved Skill digest와 Policy version을 고정한다.
+
+### Goal 경계
+
+G1. 사용자가 명시하지 않은 Goal을 생성하지 않는다.
+G2. Task는 명시된 `goal_id`가 있을 때만 Goal에 연결된다.
+G3. Goal objective가 TaskBaseline 또는 Agent Context에 암묵적으로 들어가지 않는다.
+G4. Goal은 새 Run을 제한할 수 있지만 Role 권한이나 Workflow stage를 추가하지 않는다.
+G5. 같은 Goal의 Task들도 ReviewCriteria, TestCriteria, Artifact와 Gate를 공유하지 않는다.
+G6. Reviewer/Tester finding이 Goal 범위의 새 기능이나 후속 Task를 자동 생성하지 않는다.
+G7. 미완료 Goal이 있으면 다른 Goal 생성이 거부된다.
+G8. Goal budget이 소진되면 연결 Task의 새 Run scheduling이 거부된다.
 
 ### 위임 제한
 

@@ -4,6 +4,15 @@ Context Envelope는 allowlist다. role, task, run, isolation group, artifact
 ID/digest, criteria digest, tool, readable/writable root, network target,
 credential ref, 금지 정보 class, output schema와 위임 예산만 포함한다.
 
+Goal은 OP 수준의 지속성·예산 제어 데이터다. `goal_id`, Goal objective,
+연결된 다른 Task 목록과 sibling Artifact는 Developer, Reviewer, Tester
+Context에 자동 포함하지 않는다. 같은 Goal의 Task도 Baseline, Criteria,
+Artifact, Review/Test group과 Gate를 공유하지 않는다. Goal은 새 Run을
+제한할 수만 있고 요구사항이나 finding authority를 넓힐 수 없다.
+Goal 원문은 `.myloop/private/goals`에 두고 역할별 forbidden information
+class에 `goal_objective`와 `sibling_goal_task_data`를 포함한다. 이 금지는
+Lead뿐 아니라 모든 비-OP helper Role에도 적용한다.
+
 ## Review
 
 Review group A/B는 같은 TaskBaseline, DesignArtifact digest, ReviewCriteria와

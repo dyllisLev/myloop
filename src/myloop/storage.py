@@ -44,6 +44,7 @@ class WorkspaceStore:
         "runs",
         "audit",
         "private",
+        "private/goals",
         "locks",
     )
 
@@ -134,6 +135,56 @@ class WorkspaceStore:
         task_id = safe_component(str(task["task_id"]), "task id")
         with self.lock(f"task-{task_id}"):
             self.atomic_write_json(self.task_path(task_id), task)
+
+    def list_tasks(self) -> list[dict[str, Any]]:
+        tasks_dir = self.control / "state/tasks"
+        if not tasks_dir.exists():
+            return []
+        return [
+            self.read_json(path)
+            for path in sorted(tasks_dir.glob("*.json"))
+            if path.is_file()
+        ]
+
+    def goal_path(self, goal_id: str) -> Path:
+        safe_component(goal_id, "goal id")
+        return self._ensure_within(
+            self.control / "private/goals" / f"{goal_id}.json"
+        )
+
+    def load_goal(self, goal_id: str) -> dict[str, Any]:
+        return self.read_json(self.goal_path(goal_id))
+
+    def save_goal(
+        self, goal: dict[str, Any], *, create: bool = False
+    ) -> None:
+        goal_id = safe_component(str(goal["goal_id"]), "goal id")
+        with self.lock(f"goal-{goal_id}"):
+            if create:
+                self.exclusive_write_json(self.goal_path(goal_id), goal)
+            else:
+                self.atomic_write_json(self.goal_path(goal_id), goal)
+
+    def list_goals(self) -> list[dict[str, Any]]:
+        goals_dir = self.control / "private/goals"
+        if not goals_dir.exists():
+            return []
+        return [
+            self.read_json(path)
+            for path in sorted(goals_dir.glob("*.json"))
+            if path.is_file()
+        ]
+
+    def set_current_goal(self, goal_id: str) -> None:
+        safe_component(goal_id, "goal id")
+        self.atomic_write_json(
+            self.control / "private/current-goal.json",
+            {"goal_id": goal_id},
+        )
+
+    def current_goal_id(self) -> str:
+        record = self.read_json(self.control / "private/current-goal.json")
+        return safe_component(str(record["goal_id"]), "goal id")
 
     def artifact_path(self, task_id: str, artifact_id: str, version: int) -> Path:
         safe_component(task_id, "task id")
@@ -255,7 +306,11 @@ class WorkspaceStore:
                 os.fsync(handle.fileno())
         return record
 
-    def audit_events(self, task_id: str | None = None) -> list[dict[str, Any]]:
+    def audit_events(
+        self,
+        task_id: str | None = None,
+        goal_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         path = self.control / "audit/events.jsonl"
         if not path.exists():
             return []
@@ -264,6 +319,21 @@ class WorkspaceStore:
             for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        if task_id is None:
-            return events
-        return [event for event in events if event.get("task_id") == task_id]
+        if task_id is not None:
+            events = [
+                event for event in events if event.get("task_id") == task_id
+            ]
+        if goal_id is not None:
+            self.load_goal(goal_id)
+            linked_task_ids = {
+                task["task_id"]
+                for task in self.list_tasks()
+                if task.get("goal_id") == goal_id
+            }
+            events = [
+                event
+                for event in events
+                if event.get("goal_id") == goal_id
+                or event.get("task_id") in linked_task_ids
+            ]
+        return events

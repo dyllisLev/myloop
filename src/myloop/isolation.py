@@ -168,7 +168,14 @@ def build_context_envelope(
         ],
         "criteria_digest": criteria_digest,
         **permission.to_dict(),
-        "forbidden_information_classes": FORBIDDEN_BY_ROLE.get(role, []),
+        "forbidden_information_classes": [
+            *(
+                ["goal_objective", "sibling_goal_task_data"]
+                if role != "op"
+                else []
+            ),
+            *FORBIDDEN_BY_ROLE.get(role, []),
+        ],
         "expected_output_schema": expected_output_schema,
         "delegation_budget": delegation_budget,
     }

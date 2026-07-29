@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from myloop.config import load_policy
 from myloop.errors import ConflictError, TransitionError, ValidationError
+from myloop.goals import GoalService
 from myloop.model_routing import select_model
 from myloop.models import (
     AgentRun,
@@ -39,7 +40,14 @@ class RunService:
     ) -> AgentRun:
         policy = load_policy(self.root)
         task = self.store.load_task(task_id)
-        if task["status"] in {"PAUSING", "PAUSED", "CANCELLING", "CANCELLED"}:
+        if task["status"] in {
+            "PAUSING",
+            "PAUSED",
+            "CANCELLING",
+            "CANCELLED",
+            "COMPLETED",
+            "FAILED",
+        }:
             raise TransitionError("task is not scheduling new Runs")
         if run.status != RunStatus.QUEUED:
             raise ValidationError("new Run must be registered in QUEUED status")
@@ -128,11 +136,21 @@ class RunService:
         payload = run.to_dict()
         payload["task_id"] = task_id
         payload["created_at"] = utc_now()
-        self.store.save_run(payload, create=True)
-        task["active_run_ids"] = list(
-            dict.fromkeys([*task.get("active_run_ids", []), run.run_id])
-        )
-        self.store.save_task(task)
+        goal_id = task.get("goal_id")
+        if goal_id is None:
+            self.store.save_run(payload, create=True)
+            task["active_run_ids"] = list(
+                dict.fromkeys([*task.get("active_run_ids", []), run.run_id])
+            )
+            self.store.save_task(task)
+        else:
+            with self.store.lock("goal-registry"):
+                GoalService(self.root).assert_can_schedule(goal_id)
+                self.store.save_run(payload, create=True)
+                task["active_run_ids"] = list(
+                    dict.fromkeys([*task.get("active_run_ids", []), run.run_id])
+                )
+                self.store.save_task(task)
         self.store.append_audit(
             {
                 "event_type": "run.registered",

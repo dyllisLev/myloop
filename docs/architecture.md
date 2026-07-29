@@ -21,6 +21,7 @@ Codex main / $myloop
 scripts/myloop -> myloop.cli
         |
         +-- doctor/static validation
+        +-- explicit Goal persistence + restrictive budget gate
         +-- workflow/state machine
         +-- immutable artifact store + canonical digest
         +-- policy/delegation/skill resolver
@@ -31,6 +32,13 @@ scripts/myloop -> myloop.cli
         v
 .myloop/{state,artifacts,runs,audit,private}
 ```
+
+Goal은 여러 Task를 묶는 OP 제어 객체지만 authority source가 아니다. Task는
+명시적인 `goal_id`로만 연결되고 Goal objective는 TaskBaseline이나 역할별
+Context에 투영되지 않는다. Goal 상태와 budget은 새 Run을 제한할 수만 있으며
+Workflow, Criteria, Artifact 또는 finding 범위를 넓힐 수 없다.
+Goal 원문은 `.myloop/private/goals`에 저장하며 역할별 staged input에
+포함하지 않는다.
 
 Codex lifecycle hooks는 같은 package의 정책 함수를 호출한다. Hook은 추가
 guardrail이며 보안 경계의 전부가 아니다. strict validation에서는 group별
