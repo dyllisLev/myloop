@@ -20,6 +20,13 @@ FORBIDDEN_BY_ROLE = {
     ],
     "developer": [
         "reviewer_transcript",
+        "review_report",
+        "tester_transcript",
+        "private_test_plan_seed",
+    ],
+    "implementation_worker": [
+        "reviewer_transcript",
+        "review_report",
         "tester_transcript",
         "private_test_plan_seed",
     ],
@@ -34,6 +41,8 @@ FORBIDDEN_BY_ROLE = {
     ],
 }
 
+DEVELOPMENT_ROLES = {"developer", "implementation_worker"}
+
 READ_ONLY_ROLES = {
     "designer",
     "reviewer",
@@ -43,6 +52,34 @@ READ_ONLY_ROLES = {
     "security_analyst",
     "test_worker",
 }
+
+
+def validate_role_input_artifacts(
+    *, role: str, input_artifacts: list[dict[str, Any]]
+) -> None:
+    if role not in DEVELOPMENT_ROLES:
+        return
+    for artifact in input_artifacts:
+        artifact_type = artifact.get("artifact_type")
+        if not isinstance(artifact_type, str):
+            raise ValidationError(
+                "Development input artifact metadata must include artifact_type"
+            )
+        if artifact_type == "ReviewReport":
+            raise PermissionDenied(
+                "Development roles may not receive raw ReviewReport artifacts"
+            )
+        if artifact_type == "ReworkRequest":
+            content = artifact.get("content")
+            if not isinstance(content, dict):
+                raise ValidationError(
+                    "ReworkRequest input metadata must include sealed content"
+                )
+            if content.get("target_stage") != "development":
+                raise PermissionDenied(
+                    "Development roles may receive only development-targeted "
+                    "ReworkRequest artifacts"
+                )
 
 
 def validate_role_permission(
@@ -91,7 +128,7 @@ def build_context_envelope(
     isolation_group_id: str,
     task_id: str,
     workflow_stage: str,
-    input_artifacts: list[dict[str, str]],
+    input_artifacts: list[dict[str, Any]],
     criteria_digest: str | None,
     permission: PermissionSet,
     expected_output_schema: str,
@@ -99,6 +136,7 @@ def build_context_envelope(
     product_root: Path,
 ) -> dict[str, Any]:
     product = product_root.resolve()
+    validate_role_input_artifacts(role=role, input_artifacts=input_artifacts)
     validate_role_permission(
         role=role,
         permission=permission,

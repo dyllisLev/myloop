@@ -249,7 +249,9 @@ def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
         inputs.append(
             {
                 "artifact_id": artifact["artifact"]["artifact_id"],
+                "artifact_type": artifact["artifact"]["artifact_type"],
                 "content_digest": artifact["artifact"]["content_digest"],
+                "content": artifact["content"],
             }
         )
     permission = PermissionSet(

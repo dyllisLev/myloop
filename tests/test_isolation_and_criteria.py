@@ -194,8 +194,88 @@ class IsolationAndCriteriaTests(unittest.TestCase):
         self.assertIn(
             "private_test_plan_seed", developer["forbidden_information_classes"]
         )
+        self.assertIn("review_report", developer["forbidden_information_classes"])
         self.assertIn("developer_transcript", tester["forbidden_information_classes"])
         self.assertIn("developer_self_test", tester["forbidden_information_classes"])
+
+    def test_developer_cannot_receive_raw_review_report(self) -> None:
+        with self.assertRaisesRegex(
+            PermissionDenied, "may not receive raw ReviewReport"
+        ):
+            build_context_envelope(
+                run_id="dev",
+                role="developer",
+                agent_profile_version="dev-v1",
+                isolation_group_id="dev",
+                task_id=self.task["task_id"],
+                workflow_stage="development",
+                input_artifacts=[
+                    {
+                        "artifact_id": "review-report",
+                        "artifact_type": "ReviewReport",
+                        "content_digest": "sha256:" + "4" * 64,
+                        "content": {},
+                    }
+                ],
+                criteria_digest=None,
+                permission=PermissionSet(),
+                expected_output_schema="ImplementationManifest",
+                delegation_budget={},
+                product_root=self.repo.root,
+            )
+
+    def test_developer_rejects_design_targeted_rework(self) -> None:
+        with self.assertRaisesRegex(
+            PermissionDenied, "only development-targeted ReworkRequest"
+        ):
+            build_context_envelope(
+                run_id="dev",
+                role="developer",
+                agent_profile_version="dev-v1",
+                isolation_group_id="dev",
+                task_id=self.task["task_id"],
+                workflow_stage="development",
+                input_artifacts=[
+                    {
+                        "artifact_id": "design-rework",
+                        "artifact_type": "ReworkRequest",
+                        "content_digest": "sha256:" + "5" * 64,
+                        "content": {"target_stage": "design"},
+                    }
+                ],
+                criteria_digest=None,
+                permission=PermissionSet(),
+                expected_output_schema="ImplementationManifest",
+                delegation_budget={},
+                product_root=self.repo.root,
+            )
+
+    def test_developer_accepts_development_targeted_rework(self) -> None:
+        envelope = build_context_envelope(
+            run_id="dev",
+            role="developer",
+            agent_profile_version="dev-v1",
+            isolation_group_id="dev",
+            task_id=self.task["task_id"],
+            workflow_stage="development",
+            input_artifacts=[
+                {
+                    "artifact_id": "implementation-rework",
+                    "artifact_type": "ReworkRequest",
+                    "content_digest": "sha256:" + "6" * 64,
+                    "content": {"target_stage": "development"},
+                }
+            ],
+            criteria_digest=None,
+            permission=PermissionSet(),
+            expected_output_schema="ImplementationManifest",
+            delegation_budget={},
+            product_root=self.repo.root,
+        )
+        self.assertEqual(
+            envelope["input_artifact_ids"], ["implementation-rework"]
+        )
+        self.assertNotIn("target_stage", json.dumps(envelope))
 
 
 if __name__ == "__main__":

@@ -533,13 +533,14 @@ Reviewer의 `recommendation`은 참고 정보다. 최종 Gate 권한이 아니�
 - 승인된 최신 DesignArtifact
 - VerificationContract의 공개 부분
 - 정확한 DesignArtifact digest
-- 적격성이 확인된 ReworkRequest
+- 적격성이 확인되고 `target_stage: development`로 라우팅된 ReworkRequest
 - 제품 저장소와 빌드 환경
 - 역할별 경로 소유권
 
 ### 받지 않는 정보
 
 - Reviewer/Tester transcript와 scratchpad
+- ReviewReport 원문
 - Reviewer/Tester 모델 또는 프롬프트
 - 비공개 TestPlanSeed
 - 다른 Developer 실행의 private reasoning
