@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from myloop.canonical import content_digest
+from myloop.config import load_workflows
 from myloop.errors import TransitionError, ValidationError
 from myloop.storage import WorkspaceStore, utc_now
 
@@ -29,6 +31,10 @@ class TaskStatus(StrEnum):
     PAUSING = "PAUSING"
     PAUSED = "PAUSED"
     CANCELLING = "CANCELLING"
+    STAGE_READY = "STAGE_READY"
+    STAGE_RUNNING = "STAGE_RUNNING"
+    STAGE_BLOCKED = "STAGE_BLOCKED"
+    STAGE_FAILED = "STAGE_FAILED"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
     FAILED = "FAILED"
@@ -140,6 +146,33 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.TEST_RUNNING,
         TaskStatus.TEST_BLOCKED,
         TaskStatus.REWORK_REQUIRED,
+        TaskStatus.STAGE_READY,
+        TaskStatus.STAGE_RUNNING,
+        TaskStatus.STAGE_BLOCKED,
+        TaskStatus.STAGE_FAILED,
+        TaskStatus.CANCELLING,
+    },
+    TaskStatus.STAGE_READY: {
+        TaskStatus.STAGE_RUNNING,
+        TaskStatus.PAUSING,
+        TaskStatus.CANCELLING,
+    },
+    TaskStatus.STAGE_RUNNING: {
+        TaskStatus.STAGE_READY,
+        TaskStatus.STAGE_BLOCKED,
+        TaskStatus.STAGE_FAILED,
+        TaskStatus.COMPLETED,
+        TaskStatus.PAUSING,
+        TaskStatus.CANCELLING,
+    },
+    TaskStatus.STAGE_BLOCKED: {
+        TaskStatus.STAGE_RUNNING,
+        TaskStatus.PAUSING,
+        TaskStatus.CANCELLING,
+    },
+    TaskStatus.STAGE_FAILED: {
+        TaskStatus.STAGE_READY,
+        TaskStatus.PAUSING,
         TaskStatus.CANCELLING,
     },
     TaskStatus.CANCELLING: {TaskStatus.CANCELLED},
@@ -164,6 +197,26 @@ def transition(task: dict[str, Any], target: TaskStatus) -> dict[str, Any]:
 class WorkflowService:
     def __init__(self, root: Path) -> None:
         self.store = WorkspaceStore(root)
+        self.root = root.resolve()
+
+    def profiles(self) -> dict[str, Any]:
+        workflows = load_workflows(self.root)
+        return {
+            "version": workflows.get("version", 1),
+            "default_profile": workflows["default_profile"],
+            "profiles": {
+                profile_id: {
+                    "description": profile.get("description", ""),
+                    "required_inputs": profile.get("required_inputs", 0),
+                    "requested_outputs": profile["requested_outputs"],
+                    "stages": [
+                        {"id": stage["id"], "role": stage["role"]}
+                        for stage in profile["stages"]
+                    ],
+                }
+                for profile_id, profile in workflows["profiles"].items()
+            },
+        }
 
     def create_task(
         self,
@@ -171,18 +224,54 @@ class WorkflowService:
         *,
         task_id: str | None = None,
         requirements: list[dict[str, str]] | None = None,
-        workflow_version: int = 1,
+        workflow_version: int | None = None,
         policy_version: int = 1,
+        workflow_profile: str | None = None,
     ) -> dict[str, Any]:
         if not request_text.strip():
             raise ValidationError("task request must not be empty")
         self.store.initialize()
+        workflows = load_workflows(self.root)
+        profile_id = workflow_profile or workflows["default_profile"]
+        profile = workflows["profiles"].get(profile_id)
+        if not isinstance(profile, dict):
+            raise ValidationError(
+                f"unknown workflow profile: {profile_id}",
+                details={"available_profiles": sorted(workflows["profiles"])},
+            )
+        version = workflows.get("version", 1) if workflow_version is None else workflow_version
+        stages = [dict(stage) for stage in profile["stages"]]
         task_id = task_id or f"task-{uuid4().hex[:12]}"
         now = utc_now()
         task = {
             "task_id": task_id,
             "status": TaskStatus.CREATED.value,
-            "workflow_version": workflow_version,
+            "workflow_version": version,
+            "workflow_profile_id": profile_id,
+            "workflow_plan_digest": content_digest(
+                {
+                    "profile_id": profile_id,
+                    "version": version,
+                    "required_inputs": profile.get("required_inputs", 0),
+                    "requested_outputs": profile["requested_outputs"],
+                    "stages": stages,
+                }
+            ),
+            "workflow_stages": stages,
+            "current_stage_index": 0,
+            "stage_states": [
+                {
+                    "stage_id": stage["id"],
+                    "role": stage["role"],
+                    "status": "READY" if index == 0 else "PENDING",
+                    "output_artifacts": [],
+                    "gate_evaluation": None,
+                }
+                for index, stage in enumerate(stages)
+            ],
+            "required_inputs": profile.get("required_inputs", 0),
+            "input_artifacts": [],
+            "requested_outputs": list(profile["requested_outputs"]),
             "policy_version": policy_version,
             "created_at": now,
             "updated_at": now,
@@ -212,14 +301,170 @@ class WorkflowService:
             producer_role="harness",
             producer_run_id=None,
         )
-        task = transition(task, TaskStatus.BASELINE_READY)
+        task = _set_status(task, _ready_status(stages[0]["id"]))
         task["task_baseline_artifact_id"] = artifact["artifact"]["artifact_id"]
         task["task_baseline_digest"] = artifact["artifact"]["content_digest"]
         self.store.save_task(task)
         self.store.append_audit(
-            {"event_type": "task.created", "task_id": task_id, "status": task["status"]}
+            {
+                "event_type": "task.created",
+                "task_id": task_id,
+                "status": task["status"],
+                "workflow_profile_id": profile_id,
+                "workflow_plan_digest": task["workflow_plan_digest"],
+            }
         )
         return task
+
+    def register_input(
+        self, task_id: str, artifact: dict[str, Any]
+    ) -> dict[str, Any]:
+        task = self.store.load_task(task_id)
+        self._assert_task_artifact(task_id, artifact)
+        metadata = artifact["artifact"]
+        reference = {
+            "artifact_id": metadata["artifact_id"],
+            "artifact_type": metadata["artifact_type"],
+            "version": metadata["version"],
+            "content_digest": metadata["content_digest"],
+        }
+        inputs = list(task.get("input_artifacts", []))
+        if not any(
+            item["artifact_id"] == reference["artifact_id"]
+            and item["version"] == reference["version"]
+            for item in inputs
+        ):
+            inputs.append(reference)
+        task["input_artifacts"] = inputs
+        task["updated_at"] = utc_now()
+        self.store.save_task(task)
+        self.store.append_audit(
+            {
+                "event_type": "task.input_registered",
+                "task_id": task_id,
+                **reference,
+            }
+        )
+        return task
+
+    def start_current_stage(self, task_id: str, role: str) -> dict[str, Any]:
+        task = self.store.load_task(task_id)
+        stage, state = _current_stage(task)
+        if stage is None or state is None:
+            raise TransitionError("workflow has no stage left to start")
+        if state["status"] not in {"READY", "BLOCKED"}:
+            raise TransitionError("current workflow stage is not ready")
+        if stage["role"] != role:
+            raise TransitionError(
+                f"current workflow stage requires role {stage['role']}, not {role}"
+            )
+        missing_inputs = max(
+            0, int(task.get("required_inputs", 0)) - len(task.get("input_artifacts", []))
+        )
+        if missing_inputs:
+            raise TransitionError(
+                "workflow inputs must be imported before the first stage",
+                details={"missing_inputs": missing_inputs},
+            )
+        missing_criteria = _missing_criteria(task, stage)
+        if missing_criteria:
+            raise TransitionError(
+                "required criteria must be frozen before this stage",
+                details={"missing_criteria": missing_criteria},
+            )
+        state["status"] = "RUNNING"
+        state["started_at"] = utc_now()
+        task = _set_status(task, _running_status(stage["id"]))
+        self.store.save_task(task)
+        return task
+
+    def record_artifact(
+        self, task_id: str, artifact: dict[str, Any]
+    ) -> dict[str, Any]:
+        task = self.store.load_task(task_id)
+        self._assert_task_artifact(task_id, artifact)
+        stage, state = _current_stage(task)
+        if stage is None or state is None or state["status"] != "RUNNING":
+            return task
+        completion = stage["completion"]
+        if completion["kind"] != "artifact_set":
+            return task
+        metadata = artifact["artifact"]
+        if metadata["artifact_type"] not in completion["artifact_types"]:
+            return task
+        outputs = list(state.get("output_artifacts", []))
+        outputs.append(
+            {
+                "artifact_id": metadata["artifact_id"],
+                "artifact_type": metadata["artifact_type"],
+                "version": metadata["version"],
+                "content_digest": metadata["content_digest"],
+            }
+        )
+        state["output_artifacts"] = outputs
+        observed = {item["artifact_type"] for item in outputs}
+        if set(completion["artifact_types"]).issubset(observed):
+            task = _advance(task)
+        else:
+            task["updated_at"] = utc_now()
+        self.store.save_task(task)
+        return task
+
+    def record_gate(
+        self,
+        task_id: str,
+        *,
+        gate: str,
+        decision: str,
+        artifact: dict[str, Any],
+    ) -> dict[str, Any]:
+        if decision not in {"pass", "fail", "blocked"}:
+            raise ValidationError(f"invalid gate decision: {decision}")
+        task = self.store.load_task(task_id)
+        self._assert_task_artifact(task_id, artifact)
+        stage, state = _current_stage(task)
+        if (
+            stage is None
+            or state is None
+            or state["status"] != "RUNNING"
+            or stage["completion"].get("kind") != "gate"
+            or stage["completion"].get("gate") != gate
+        ):
+            return task
+        state["gate_evaluation"] = {
+            "artifact_id": artifact["artifact"]["artifact_id"],
+            "artifact_type": "GateEvaluation",
+            "content_digest": artifact["artifact"]["content_digest"],
+            "gate": gate,
+            "decision": decision,
+        }
+        if decision == "pass":
+            task = _advance(task)
+        elif decision == "blocked":
+            state["status"] = "BLOCKED"
+            task = _set_status(task, _blocked_status(stage["id"]))
+        else:
+            state["status"] = "FAILED"
+            task = _set_status(task, _failed_status(stage["id"]))
+        self.store.save_task(task)
+        return task
+
+    def _assert_task_artifact(
+        self, task_id: str, artifact: dict[str, Any]
+    ) -> None:
+        metadata = artifact.get("artifact")
+        if not isinstance(metadata, dict):
+            raise ValidationError("workflow artifact envelope is missing metadata")
+        stored = self.store.load_artifact(
+            task_id,
+            str(metadata.get("artifact_id")),
+            int(metadata.get("version", 1)),
+        )
+        if (
+            stored["artifact"]["content_digest"] != metadata.get("content_digest")
+            or stored["artifact"]["artifact_type"] != metadata.get("artifact_type")
+        ):
+            raise ValidationError("workflow artifact does not match the task record")
 
     def pause(self, task_id: str) -> dict[str, Any]:
         task = self.store.load_task(task_id)
@@ -272,6 +517,8 @@ class WorkflowService:
 
     @staticmethod
     def next_action(task: dict[str, Any]) -> dict[str, Any]:
+        if "workflow_stages" in task:
+            return _planned_next_action(task)
         status = TaskStatus(task["status"])
         actions = {
             TaskStatus.BASELINE_READY: ("start_design", "designer"),
@@ -294,3 +541,140 @@ class WorkflowService:
             "action": action[0],
             "role": action[1],
         }
+
+
+def _set_status(task: dict[str, Any], target: TaskStatus) -> dict[str, Any]:
+    current = TaskStatus(task["status"])
+    if current == target:
+        return task
+    updated = dict(task)
+    updated["status"] = target.value
+    updated["updated_at"] = utc_now()
+    history = list(updated.get("history", []))
+    history.append(
+        {"from": current.value, "to": target.value, "at": updated["updated_at"]}
+    )
+    updated["history"] = history
+    return updated
+
+
+def _ready_status(stage_id: str) -> TaskStatus:
+    return {
+        "design": TaskStatus.BASELINE_READY,
+        "review": TaskStatus.DESIGN_READY,
+        "development": TaskStatus.REVIEW_PASSED,
+        "test": TaskStatus.IMPLEMENTATION_READY,
+    }.get(stage_id, TaskStatus.STAGE_READY)
+
+
+def _running_status(stage_id: str) -> TaskStatus:
+    return {
+        "design": TaskStatus.DESIGN_RUNNING,
+        "review": TaskStatus.REVIEW_RUNNING,
+        "development": TaskStatus.DEVELOPMENT_RUNNING,
+        "test": TaskStatus.TEST_RUNNING,
+    }.get(stage_id, TaskStatus.STAGE_RUNNING)
+
+
+def _blocked_status(stage_id: str) -> TaskStatus:
+    return {
+        "review": TaskStatus.REVIEW_BLOCKED,
+        "development": TaskStatus.DEVELOPMENT_BLOCKED,
+        "test": TaskStatus.TEST_BLOCKED,
+    }.get(stage_id, TaskStatus.STAGE_BLOCKED)
+
+
+def _failed_status(stage_id: str) -> TaskStatus:
+    return {
+        "review": TaskStatus.REVIEW_FAILED,
+        "test": TaskStatus.TEST_FAILED,
+    }.get(stage_id, TaskStatus.STAGE_FAILED)
+
+
+def _current_stage(
+    task: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    index = int(task.get("current_stage_index", 0))
+    stages = task.get("workflow_stages", [])
+    states = task.get("stage_states", [])
+    if index >= len(stages):
+        return None, None
+    return stages[index], states[index]
+
+
+def _advance(task: dict[str, Any]) -> dict[str, Any]:
+    stage, state = _current_stage(task)
+    if stage is None or state is None:
+        raise TransitionError("workflow has no current stage")
+    state["status"] = "COMPLETED"
+    state["completed_at"] = utc_now()
+    task["current_stage_index"] = int(task["current_stage_index"]) + 1
+    next_stage, next_state = _current_stage(task)
+    if next_stage is None or next_state is None:
+        task["completed_outputs"] = [
+            output
+            for item in task["stage_states"]
+            for output in item.get("output_artifacts", [])
+        ] + [
+            item["gate_evaluation"]
+            for item in task["stage_states"]
+            if item.get("gate_evaluation")
+        ]
+        return _set_status(task, TaskStatus.COMPLETED)
+    next_state["status"] = "READY"
+    return _set_status(task, _ready_status(next_stage["id"]))
+
+
+def _planned_next_action(task: dict[str, Any]) -> dict[str, Any]:
+    status = TaskStatus(task["status"])
+    base = {
+        "task_id": task["task_id"],
+        "status": status.value,
+        "workflow_profile_id": task["workflow_profile_id"],
+    }
+    if status == TaskStatus.PAUSED:
+        return {**base, "action": "resume", "role": "harness"}
+    if status in TERMINAL_TASK_STATUSES:
+        return {**base, "action": None}
+    stage, state = _current_stage(task)
+    if stage is None or state is None:
+        return {**base, "action": "complete", "role": "harness"}
+    base.update({"stage": stage["id"], "stage_status": state["status"]})
+    missing_inputs = max(
+        0, int(task.get("required_inputs", 0)) - len(task.get("input_artifacts", []))
+    )
+    if missing_inputs:
+        return {
+            **base,
+            "action": "import_input",
+            "role": "op",
+            "missing_inputs": missing_inputs,
+        }
+    missing_criteria = _missing_criteria(task, stage)
+    if missing_criteria:
+        return {
+            **base,
+            "action": f"freeze_{missing_criteria[0]}_criteria",
+            "role": "op",
+            "missing_criteria": missing_criteria,
+        }
+    if state["status"] == "READY":
+        return {**base, "action": f"start_{stage['id']}", "role": stage["role"]}
+    if state["status"] == "RUNNING":
+        return {**base, "action": "await_stage_completion", "role": "harness"}
+    if state["status"] == "BLOCKED":
+        return {**base, "action": "retry_or_pause", "role": "harness"}
+    if state["status"] == "FAILED":
+        return {**base, "action": "classify_rework", "role": "harness"}
+    return {**base, "action": None}
+
+
+def _missing_criteria(
+    task: dict[str, Any], stage: dict[str, Any]
+) -> list[str]:
+    frozen = task.get("criteria", {})
+    return [
+        kind
+        for kind in stage.get("required_criteria", [])
+        if frozen.get(kind) is None
+    ]

@@ -14,6 +14,7 @@ from myloop.models import (
     Role,
     RunStatus,
     TERMINAL_RUN_STATUSES,
+    role_name,
 )
 from myloop.storage import WorkspaceStore, utc_now
 
@@ -60,6 +61,7 @@ class RunService:
                 for candidate in self.store.list_runs()
             )
         delegation = DelegationPolicy.from_dict(policy["delegation"])
+        run_role = role_name(run.role)
         active_spawned = sum(
             candidate.get("status") in ACTIVE_STATUSES
             for candidate in self.store.list_runs()
@@ -68,7 +70,7 @@ class RunService:
             active_spawned=active_spawned,
             requested_depth=run.depth,
             existing_children=existing_children,
-            role=run.role.value,
+            role=run_role,
         )
         if run.policy_version != policy["version"]:
             raise ValidationError("Run policy version does not match frozen policy")
@@ -92,11 +94,11 @@ class RunService:
         run.model_selection_source = selection.source
         run.model_escalation_reason = selection.escalation_reason
         top_level_stage = {
-            Role.DESIGNER: "design",
-            Role.REVIEWER: "review",
-            Role.DEVELOPER: "development",
-            Role.TESTER: "test",
-        }.get(run.role)
+            Role.DESIGNER.value: "design",
+            Role.REVIEWER.value: "review",
+            Role.DEVELOPER.value: "development",
+            Role.TESTER.value: "test",
+        }.get(run_role)
         if top_level_stage is not None:
             if not run.target_artifact_digest:
                 raise ValidationError("Lead Run must pin a target artifact digest")
@@ -104,7 +106,7 @@ class RunService:
                 candidate
                 for candidate in self.store.list_runs()
                 if candidate.get("task_id") == task_id
-                and candidate.get("role") == run.role.value
+                and candidate.get("role") == run_role
                 and candidate.get("target_artifact_digest")
                 == run.target_artifact_digest
                 and candidate.get("status") not in {"SUPERSEDED", "CANCELLED"}
@@ -114,14 +116,14 @@ class RunService:
             ]
             if len(matching) >= allowed_instances:
                 raise ValidationError(
-                    f"{run.role.value} instances_per_input would be exceeded"
+                    f"{run_role} instances_per_input would be exceeded"
                 )
-            if run.role in {Role.REVIEWER, Role.TESTER} and any(
+            if run_role in {Role.REVIEWER.value, Role.TESTER.value} and any(
                 candidate.get("isolation_group_id") == run.isolation_group_id
                 for candidate in matching
             ):
                 raise ValidationError(
-                    f"{run.role.value} peer Runs require unique isolation groups"
+                    f"{run_role} peer Runs require unique isolation groups"
                 )
         payload = run.to_dict()
         payload["task_id"] = task_id
@@ -136,7 +138,7 @@ class RunService:
                 "event_type": "run.registered",
                 "task_id": task_id,
                 "run_id": run.run_id,
-                "role": run.role.value,
+                "role": run_role,
                 "isolation_group_id": run.isolation_group_id,
                 "model": run.model,
                 "model_reasoning_effort": run.model_reasoning_effort,

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import mimetypes
 import shutil
 from pathlib import Path
 from typing import Any
@@ -23,7 +25,8 @@ from myloop.isolation import (
     prepare_private_group,
     validate_role_permission,
 )
-from myloop.models import AgentRun, PermissionSet, Role, RunStatus
+from myloop.canonical import file_digest
+from myloop.models import AgentRun, PermissionSet, RunStatus, parse_role
 from myloop.runs import RunService
 from myloop.schemas import validate_artifact_content, validate_envelope
 from myloop.skills import SkillResolver
@@ -150,7 +153,21 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
     service = WorkflowService(_root(args))
     if args.task_command == "create":
         request = Path(args.request).read_text(encoding="utf-8")
-        return service.create_task(request, task_id=args.task_id)
+        task = service.create_task(
+            request,
+            task_id=args.task_id,
+            workflow_profile=args.workflow_profile,
+        )
+        for index, path in enumerate(args.input, start=1):
+            artifact = _import_input_artifact(
+                root=_root(args),
+                task_id=task["task_id"],
+                path=Path(path),
+                artifact_id=f"input-{index}",
+                media_type=None,
+            )
+            task = service.register_input(task["task_id"], artifact)
+        return task
     if args.task_command == "status":
         return service.store.load_task(args.task_id)
     if args.task_command == "pause":
@@ -168,6 +185,20 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
         )
         return task
     raise AssertionError(args.task_command)
+
+
+def cmd_workflow(args: argparse.Namespace) -> dict[str, Any]:
+    service = WorkflowService(_root(args))
+    profiles = service.profiles()
+    if args.workflow_command == "list":
+        return profiles
+    profile = profiles["profiles"].get(args.profile)
+    if profile is None:
+        raise ValidationError(
+            f"unknown workflow profile: {args.profile}",
+            details={"available_profiles": sorted(profiles["profiles"])},
+        )
+    return profile
 
 
 def cmd_next(args: argparse.Namespace) -> dict[str, Any]:
@@ -192,15 +223,6 @@ def cmd_criteria(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
-def _stage_for_role(role: str) -> tuple[set[str], TaskStatus] | None:
-    return {
-        "designer": ({"BASELINE_READY"}, TaskStatus.DESIGN_RUNNING),
-        "reviewer": ({"DESIGN_READY"}, TaskStatus.REVIEW_RUNNING),
-        "developer": ({"REVIEW_PASSED"}, TaskStatus.DEVELOPMENT_RUNNING),
-        "tester": ({"IMPLEMENTATION_READY"}, TaskStatus.TEST_RUNNING),
-    }.get(role)
-
-
 def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     root = _root(args)
     service = RunService(root)
@@ -208,7 +230,7 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
         run = AgentRun(
             run_id=args.run_id or f"run-{uuid4().hex[:12]}",
             agent_profile_version=args.profile_version,
-            role=Role(args.role),
+            role=parse_role(args.role),
             parent_run_id=args.parent_run_id,
             isolation_group_id=args.isolation_group_id,
             attempt=1,
@@ -222,13 +244,34 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
             model_tier=args.model_tier,
             model_escalation_reason=args.escalation_reason,
         )
+        task = service.store.load_task(args.task_id)
+        should_start = False
+        if args.parent_run_id is None and "workflow_stages" in task:
+            index = int(task["current_stage_index"])
+            if index >= len(task["workflow_stages"]):
+                raise ValidationError("workflow has no stage left for a Lead Run")
+            stage = task["workflow_stages"][index]
+            state = task["stage_states"][index]
+            if stage["role"] != args.role:
+                raise ValidationError(
+                    f"current stage requires role {stage['role']}, not {args.role}"
+                )
+            if state["status"] not in {"READY", "RUNNING", "BLOCKED"}:
+                raise ValidationError("current stage is not accepting Lead Runs")
+            should_start = state["status"] in {"READY", "BLOCKED"}
+            if should_start:
+                next_action = WorkflowService.next_action(task)
+                if (
+                    next_action.get("role") != args.role
+                    or not str(next_action.get("action", "")).startswith("start_")
+                ):
+                    raise ValidationError(
+                        "workflow prerequisites are not satisfied",
+                        details={"next_action": next_action},
+                    )
         registered = service.register(run, task_id=args.task_id)
-        stage = _stage_for_role(args.role)
-        if stage is not None:
-            task = service.store.load_task(args.task_id)
-            if task["status"] in stage[0]:
-                task = transition(task, stage[1])
-                service.store.save_task(task)
+        if should_start:
+            WorkflowService(root).start_current_stage(args.task_id, args.role)
         return registered.to_dict()
     if args.run_command == "status":
         return service.update_status(args.run_id, RunStatus(args.status))
@@ -303,6 +346,16 @@ def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_artifact(args: argparse.Namespace) -> dict[str, Any]:
     store = WorkspaceStore(_root(args))
+    if args.artifact_command == "import":
+        artifact = _import_input_artifact(
+            root=_root(args),
+            task_id=args.task_id,
+            path=Path(args.file),
+            artifact_id=args.artifact_id,
+            media_type=args.media_type,
+        )
+        task = WorkflowService(_root(args)).register_input(args.task_id, artifact)
+        return {**artifact, "task": task}
     document = _json_file(args.file)
     if args.artifact_command == "validate":
         if "artifact" in document:
@@ -392,7 +445,9 @@ def cmd_artifact(args: argparse.Namespace) -> dict[str, Any]:
         target_artifact_digest=args.target_artifact_digest,
     )
     task = store.load_task(args.task_id)
-    if args.artifact_type in {"DesignArtifact", "VerificationContract"}:
+    if "workflow_stages" in task:
+        WorkflowService(_root(args)).record_artifact(args.task_id, artifact)
+    elif args.artifact_type in {"DesignArtifact", "VerificationContract"}:
         both = all(
             (
                 store.control / "artifacts" / args.task_id / artifact_id / "1.json"
@@ -409,6 +464,40 @@ def cmd_artifact(args: argparse.Namespace) -> dict[str, Any]:
         task = transition(task, TaskStatus.IMPLEMENTATION_READY)
         store.save_task(task)
     return artifact
+
+
+def _import_input_artifact(
+    *,
+    root: Path,
+    task_id: str,
+    path: Path,
+    artifact_id: str,
+    media_type: str | None,
+) -> dict[str, Any]:
+    source = path.resolve()
+    if not source.is_file():
+        raise ValidationError(f"input artifact is not a regular file: {path}")
+    content = {
+        "source_name": source.name,
+        "media_type": media_type
+        or mimetypes.guess_type(source.name)[0]
+        or "application/octet-stream",
+        "source_digest": file_digest(source),
+        "encoding": "base64",
+        "data": base64.b64encode(source.read_bytes()).decode("ascii"),
+    }
+    validate_artifact_content("ImportedArtifact", content)
+    return WorkspaceStore(root).seal_artifact(
+        task_id=task_id,
+        artifact_type="ImportedArtifact",
+        artifact_id=artifact_id,
+        logical_artifact_id=f"{task_id}:input:{artifact_id}",
+        version=1,
+        content=content,
+        producer_kind="system",
+        producer_role="op",
+        producer_run_id=None,
+    )
 
 
 def _authority_refs(criteria: dict[str, Any]) -> set[str]:
@@ -493,17 +582,25 @@ def cmd_gate(args: argparse.Namespace) -> dict[str, Any]:
         target_artifact_digest=args.target_artifact_digest,
     )
     task = store.load_task(args.task_id)
-    target_status = {
-        ("review", "pass"): TaskStatus.REVIEW_PASSED,
-        ("review", "fail"): TaskStatus.REVIEW_FAILED,
-        ("review", "blocked"): TaskStatus.REVIEW_BLOCKED,
-        ("test", "pass"): TaskStatus.TEST_PASSED,
-        ("test", "fail"): TaskStatus.TEST_FAILED,
-        ("test", "blocked"): TaskStatus.TEST_BLOCKED,
-    }.get((args.stage, result["decision"]))
-    if target_status is not None:
-        task = transition(task, target_status)
-        store.save_task(task)
+    if "workflow_stages" in task:
+        WorkflowService(root).record_gate(
+            args.task_id,
+            gate=args.stage,
+            decision=result["decision"],
+            artifact=sealed,
+        )
+    else:
+        target_status = {
+            ("review", "pass"): TaskStatus.REVIEW_PASSED,
+            ("review", "fail"): TaskStatus.REVIEW_FAILED,
+            ("review", "blocked"): TaskStatus.REVIEW_BLOCKED,
+            ("test", "pass"): TaskStatus.TEST_PASSED,
+            ("test", "fail"): TaskStatus.TEST_FAILED,
+            ("test", "blocked"): TaskStatus.TEST_BLOCKED,
+        }.get((args.stage, result["decision"]))
+        if target_status is not None:
+            task = transition(task, target_status)
+            store.save_task(task)
     return sealed
 
 
@@ -569,6 +666,8 @@ def build_parser() -> argparse.ArgumentParser:
     create = task_sub.add_parser("create")
     create.add_argument("--request", required=True)
     create.add_argument("--task-id")
+    create.add_argument("--workflow-profile")
+    create.add_argument("--input", action="append", default=[])
     _add_json_flag(create)
     for command in ("status", "pause", "resume", "cancel", "complete"):
         leaf = task_sub.add_parser(command)
@@ -578,6 +677,14 @@ def build_parser() -> argparse.ArgumentParser:
     next_parser = sub.add_parser("next")
     next_parser.add_argument("--task-id", required=True)
     _add_json_flag(next_parser)
+
+    workflow = sub.add_parser("workflow")
+    workflow_sub = workflow.add_subparsers(dest="workflow_command", required=True)
+    workflow_list = workflow_sub.add_parser("list")
+    _add_json_flag(workflow_list)
+    workflow_show = workflow_sub.add_parser("show")
+    workflow_show.add_argument("--profile", required=True)
+    _add_json_flag(workflow_show)
 
     criteria = sub.add_parser("criteria")
     criteria_sub = criteria.add_subparsers(dest="criteria_command", required=True)
@@ -595,7 +702,7 @@ def build_parser() -> argparse.ArgumentParser:
     register = run_sub.add_parser("register")
     register.add_argument("--task-id", required=True)
     register.add_argument("--run-id")
-    register.add_argument("--role", choices=[item.value for item in Role], required=True)
+    register.add_argument("--role", required=True)
     register.add_argument("--profile-version", required=True)
     register.add_argument("--isolation-group-id", required=True)
     register.add_argument("--parent-run-id")
@@ -643,6 +750,12 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--file", required=True)
     validate.add_argument("--artifact-type")
     _add_json_flag(validate)
+    import_artifact = artifact_sub.add_parser("import")
+    import_artifact.add_argument("--task-id", required=True)
+    import_artifact.add_argument("--file", required=True)
+    import_artifact.add_argument("--artifact-id", required=True)
+    import_artifact.add_argument("--media-type")
+    _add_json_flag(import_artifact)
     seal = artifact_sub.add_parser("seal")
     seal.add_argument("--task-id", required=True)
     seal.add_argument("--file", required=True)
@@ -723,6 +836,8 @@ def dispatch(args: argparse.Namespace) -> Any:
         return cmd_task(args)
     if args.command == "next":
         return cmd_next(args)
+    if args.command == "workflow":
+        return cmd_workflow(args)
     if args.command == "criteria":
         return cmd_criteria(args)
     if args.command == "run":

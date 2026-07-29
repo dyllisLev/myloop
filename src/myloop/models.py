@@ -21,6 +21,19 @@ class Role(StrEnum):
     TEST_WORKER = "test_worker"
 
 
+def role_name(role: Role | str) -> str:
+    return role.value if isinstance(role, Role) else role
+
+
+def parse_role(value: str) -> Role | str:
+    try:
+        return Role(value)
+    except ValueError:
+        if not value or any(character.isspace() for character in value):
+            raise ValidationError(f"invalid role name: {value!r}") from None
+        return value
+
+
 class RunStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
@@ -91,7 +104,7 @@ class AgentProfileVersion:
 class AgentRun:
     run_id: str
     agent_profile_version: str
-    role: Role
+    role: Role | str
     parent_run_id: str | None
     isolation_group_id: str
     attempt: int
@@ -113,14 +126,14 @@ class AgentRun:
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
-        result["role"] = self.role.value
+        result["role"] = role_name(self.role)
         result["status"] = self.status.value
         return result
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "AgentRun":
         data = dict(value)
-        data["role"] = Role(data["role"])
+        data["role"] = parse_role(data["role"])
         data["status"] = RunStatus(data["status"])
         return cls(**data)
 

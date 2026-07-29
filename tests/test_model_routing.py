@@ -27,6 +27,21 @@ class ModelRoutingTests(unittest.TestCase):
         self.assertEqual(selection.reasoning_effort, "high")
         self.assertEqual(selection.source, "project_default")
 
+    def test_configured_specialist_role_does_not_require_enum_change(self) -> None:
+        from myloop.config import load_policy
+
+        policy = load_policy(self.repo.root)
+        policy["model_routing"]["roles"]["architecture_analyst"] = {
+            "tiers": [
+                {
+                    "model": "gpt-5.6-terra",
+                    "reasoning_effort": "high",
+                }
+            ]
+        }
+        selection = select_model(policy, role="architecture_analyst")
+        self.assertEqual(selection.model, "gpt-5.6-terra")
+
     def test_subagent_role_defaults_are_not_all_sol(self) -> None:
         developer = run_fixture(
             run_id="run-developer", role=Role.DEVELOPER, group="development"

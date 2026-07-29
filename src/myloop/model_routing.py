@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from myloop.errors import ValidationError
-from myloop.models import Role
+from myloop.models import Role, role_name
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def validate_model_routing(policy: dict[str, Any]) -> None:
         raise ValidationError(
             "model routing is missing roles", details={"missing": missing_roles}
         )
-    for role in expected_roles:
+    for role in role_routes:
         route = role_routes[role]
         tiers = route.get("tiers") if isinstance(route, dict) else None
         if not isinstance(tiers, list) or not tiers:
@@ -89,13 +89,14 @@ def validate_model_routing(policy: dict[str, Any]) -> None:
 def select_model(
     policy: dict[str, Any],
     *,
-    role: Role,
+    role: Role | str,
     tier: int = 0,
     escalation_reason: str | None = None,
 ) -> ModelSelection:
     validate_model_routing(policy)
     routing = policy["model_routing"]
-    if role is Role.OP:
+    name = role_name(role)
+    if name == Role.OP.value:
         if tier != 0 or escalation_reason is not None:
             raise ValidationError("OP model is fixed by project policy")
         selected = routing["op"]
@@ -107,12 +108,18 @@ def select_model(
             escalation_reason=None,
         )
 
-    tiers = routing["roles"][role.value]["tiers"]
+    route = routing["roles"].get(name)
+    if not isinstance(route, dict):
+        raise ValidationError(
+            f"model routing is missing role {name}",
+            details={"available_roles": sorted(routing["roles"])},
+        )
+    tiers = route["tiers"]
     if isinstance(tier, bool) or not isinstance(tier, int) or tier < 0:
         raise ValidationError("model tier must be a non-negative integer")
     if tier >= len(tiers):
         raise ValidationError(
-            f"model tier exceeds the approved range for {role.value}",
+            f"model tier exceeds the approved range for {name}",
             details={"requested_tier": tier, "maximum_tier": len(tiers) - 1},
         )
 

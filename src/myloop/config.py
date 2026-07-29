@@ -35,6 +35,84 @@ def load_policy(root: Path) -> dict[str, Any]:
     return policy
 
 
+def load_workflows(root: Path) -> dict[str, Any]:
+    document = load_json_yaml(root / ".myloop/workflows/default.yaml")
+    workflows = document.get("workflows")
+    if not isinstance(workflows, dict):
+        raise ValidationError("workflow configuration must contain a workflows object")
+    default_profile = workflows.get("default_profile")
+    profiles = workflows.get("profiles")
+    if not isinstance(default_profile, str) or not default_profile:
+        raise ValidationError("workflows.default_profile must be a non-empty string")
+    if not isinstance(profiles, dict) or default_profile not in profiles:
+        raise ValidationError("the default workflow profile must exist")
+    for profile_id, profile in profiles.items():
+        _validate_workflow_profile(profile_id, profile)
+    return workflows
+
+
+def _validate_workflow_profile(profile_id: str, profile: Any) -> None:
+    if not isinstance(profile_id, str) or not profile_id:
+        raise ValidationError("workflow profile id must be a non-empty string")
+    if not isinstance(profile, dict):
+        raise ValidationError(f"workflow profile must be an object: {profile_id}")
+    stages = profile.get("stages")
+    if not isinstance(stages, list) or not stages:
+        raise ValidationError(f"workflow profile stages must be non-empty: {profile_id}")
+    if (
+        isinstance(profile.get("required_inputs", 0), bool)
+        or not isinstance(profile.get("required_inputs", 0), int)
+        or profile.get("required_inputs", 0) < 0
+    ):
+        raise ValidationError(f"workflow required_inputs is invalid: {profile_id}")
+    outputs = profile.get("requested_outputs")
+    if not isinstance(outputs, list) or not outputs or not all(
+        isinstance(item, str) and item for item in outputs
+    ):
+        raise ValidationError(f"workflow requested_outputs is invalid: {profile_id}")
+    stage_ids: list[str] = []
+    for stage in stages:
+        if not isinstance(stage, dict):
+            raise ValidationError(f"workflow stage must be an object: {profile_id}")
+        stage_id = stage.get("id")
+        role = stage.get("role")
+        completion = stage.get("completion")
+        if not isinstance(stage_id, str) or not stage_id:
+            raise ValidationError(f"workflow stage id is invalid: {profile_id}")
+        if not isinstance(role, str) or not role:
+            raise ValidationError(f"workflow stage role is invalid: {profile_id}")
+        if not isinstance(completion, dict):
+            raise ValidationError(f"workflow completion is missing: {profile_id}/{stage_id}")
+        kind = completion.get("kind")
+        if kind == "artifact_set":
+            artifact_types = completion.get("artifact_types")
+            if not isinstance(artifact_types, list) or not artifact_types or not all(
+                isinstance(item, str) and item for item in artifact_types
+            ):
+                raise ValidationError(
+                    f"workflow artifact completion is invalid: {profile_id}/{stage_id}"
+                )
+        elif kind == "gate":
+            if completion.get("gate") not in {"review", "test"}:
+                raise ValidationError(
+                    f"workflow gate completion is invalid: {profile_id}/{stage_id}"
+                )
+        else:
+            raise ValidationError(
+                f"unknown workflow completion kind: {profile_id}/{stage_id}"
+            )
+        criteria = stage.get("required_criteria", [])
+        if not isinstance(criteria, list) or any(
+            item not in {"review", "test"} for item in criteria
+        ):
+            raise ValidationError(
+                f"workflow criteria is invalid: {profile_id}/{stage_id}"
+            )
+        stage_ids.append(stage_id)
+    if len(stage_ids) != len(set(stage_ids)):
+        raise ValidationError(f"workflow stage ids must be unique: {profile_id}")
+
+
 def validate_policy(policy: dict[str, Any]) -> None:
     required = {
         "id",

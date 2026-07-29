@@ -8,7 +8,7 @@
       "source_scope": "project",
       "source_path": ".agents/skills/myloop",
       "version": "1",
-      "content_digest": "sha256:24b54bdaf798341c4ebefcf4eddf69e6c93b8138ba861a589f07c704c2e32cd0",
+      "content_digest": "sha256:1e8171090bd8db91d3356bf9afb58aae382f2eac9488914d8500997bb05f05ef",
       "allowed_roles": ["op"]
     },
     {

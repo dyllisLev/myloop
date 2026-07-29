@@ -7,6 +7,13 @@ from myloop.errors import ValidationError
 
 
 ARTIFACT_REQUIRED: dict[str, set[str]] = {
+    "ImportedArtifact": {
+        "source_name",
+        "media_type",
+        "source_digest",
+        "encoding",
+        "data",
+    },
     "TaskBaseline": {"task_id", "request_text", "requirements", "scope_version"},
     "DesignArtifact": {
         "task_baseline_digest",
@@ -112,10 +119,9 @@ ARTIFACT_REQUIRED: dict[str, set[str]] = {
     "CompletionReport": {
         "task_id",
         "task_baseline_digest",
-        "design_artifact_digest",
-        "implementation_digest",
-        "review_gate_digest",
-        "test_gate_digest",
+        "workflow_profile_id",
+        "requested_outputs",
+        "output_artifacts",
     },
     "AgentRunEvaluation": {"run_id", "metrics"},
     "AuditEvent": {"audit_event_id", "event_type", "created_at"},
@@ -175,6 +181,9 @@ def validate_artifact_content(artifact_type: str, content: dict[str, Any]) -> No
         )
     if artifact_type == "TaskBaseline":
         _validate_id_list(content["requirements"], "requirement_id")
+    elif artifact_type == "ImportedArtifact":
+        if content["encoding"] != "base64":
+            raise ValidationError("ImportedArtifact encoding must be base64")
     elif artifact_type in {"ReviewCriteria", "TestCriteria"}:
         _validate_id_list(content["criteria"], "criteria_id")
     elif artifact_type in {"ReviewReport", "TestReport"}:

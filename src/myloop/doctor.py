@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from myloop.config import load_json_yaml, load_policy
+from myloop.config import load_policy, load_workflows
 from myloop.errors import MyLoopError, ValidationError
 from myloop.skills import SkillResolver
 
@@ -122,13 +122,12 @@ def static_checks(root: Path) -> list[Check]:
     checks.append(_check("policy.strict", policy))
 
     def workflow() -> tuple[str, Any]:
-        value = load_json_yaml(root / ".myloop/workflows/default.yaml")
-        stages = value.get("workflow", {}).get("stages", [])
-        names = [stage.get("id") for stage in stages]
-        expected = ["baseline", "design", "review", "development", "test", "complete"]
-        if names != expected:
-            raise ValidationError("default workflow stage order is invalid")
-        return "default workflow is valid", {"stages": names}
+        value = load_workflows(root)
+        return "workflow profiles are valid", {
+            "version": value.get("version", 1),
+            "default_profile": value["default_profile"],
+            "profiles": sorted(value["profiles"]),
+        }
 
     checks.append(_check("workflow.default", workflow))
 

@@ -74,6 +74,36 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertGreaterEqual(audit["count"], 2)
 
+    def test_workflow_profiles_are_listed_and_input_bytes_are_pinned(self) -> None:
+        code, profiles = self.invoke("workflow", "list")
+        self.assertEqual(code, 0)
+        self.assertEqual(profiles["default_profile"], "full-delivery")
+        self.assertIn("concept-design", profiles["profiles"])
+        request = self.repo.root / "review-request.md"
+        request.write_text("Review the attached target.", encoding="utf-8")
+        target = self.repo.root / "target.md"
+        target.write_bytes(b"exact review target\n")
+        code, created = self.invoke(
+            "task",
+            "create",
+            "--request",
+            str(request),
+            "--task-id",
+            "task-import",
+            "--workflow-profile",
+            "review-existing",
+            "--input",
+            str(target),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(created["workflow_profile_id"], "review-existing")
+        self.assertEqual(len(created["input_artifacts"]), 1)
+        imported = WorkspaceStore(self.repo.root).load_artifact(
+            "task-import", "input-1"
+        )
+        self.assertEqual(imported["content"]["source_name"], "target.md")
+        self.assertTrue(imported["content"]["source_digest"].startswith("sha256:"))
+
     def test_op_selects_subagent_tier_and_gets_native_launch_config(self) -> None:
         request = self.repo.root / "request.md"
         request.write_text("Implement one critical behavior.", encoding="utf-8")

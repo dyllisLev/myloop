@@ -99,7 +99,9 @@ Codex가 담당한다.
 
 ### 2.3 Workflow
 
-개발 단계의 순서와 허용 전이다.
+Workflow는 요청한 산출물과 종료 조건에 맞춰 Role 실행을 조합하는 고정된
+실행 계획이다. MyLoop 자체를 하나의 개발 파이프라인과 동일시하지 않는다.
+전체 전달은 다음 기본 profile 중 하나일 뿐이다.
 
 ```text
 Baseline
@@ -110,7 +112,29 @@ Baseline
 → Complete
 ```
 
-Workflow는 어떤 단계가 어떤 Role을 호출하는지 정의한다. 실행 인스턴스 수와 Gate 정족수는 Policy가 정의한다.
+최소 기본 profile은 다음을 포함한다.
+
+- `concept-design`: 아이디어 상세화와 개념 설계에서 종료
+- `implementation-design`: 구현용 설계와 검증 계약에서 종료
+- `review-existing`: 정확히 가져온 기존 산출물의 독립 검토에서 종료
+- `development-only`: 승인된 입력을 구현한 산출물에서 종료
+- `test-only`: 가져온 구현 대상의 독립 테스트에서 종료
+- `full-delivery`: Design→Review→Development→Test 전체 흐름
+
+Task 생성 시 profile, 입력 Artifact, 요청 산출물을 고정한다. 선택하지 않은
+단계는 실행하거나 그 단계의 기준을 생성하지 않는다. 한 단계가 끝났다는
+이유만으로 다음 profile을 암묵적으로 시작하지 않는다. Workflow는 어떤
+단계가 어떤 Role을 호출하는지 정의하고, 실행 인스턴스 수와 Gate 정족수는
+Policy가 정의한다.
+
+Role은 고정된 단계 번호가 아니라 capability다. Workflow stage는 문자열 Role
+이름을 참조하며, 새 전문 Role은 versioned Agent Profile, model route, Skill
+binding, permission policy를 등록한 뒤 Workflow에 조합할 수 있어야 한다.
+core 상태 머신 코드를 수정해야만 새 Role을 넣을 수 있는 구조를 만들지 않는다.
+
+외부 문서나 기존 산출물을 대상으로 하는 profile은 원본 바이트의 digest와
+내용을 immutable `ImportedArtifact`로 저장한다. TaskBaseline의 요청 문장으로
+검토 대상을 대체하지 않는다.
 
 ### 2.4 Role
 
@@ -251,9 +275,13 @@ Reviewer와 Tester는 증거와 권고를 제출한다. 최종 통과 여부는 
 ```text
 사용자가 $myloop Skill로 작업 요청
   ↓
-OP가 요청을 TaskBaseline으로 정규화하고 고정
+OP가 의도, 요청 산출물, 종료 조건에 맞는 Workflow profile을 선택
   ↓
-ReviewCriteria를 TaskBaseline과 고정 Policy에서 생성
+OP가 요청을 TaskBaseline으로 정규화하고 입력 Artifact와 함께 고정
+  ↓
+선택된 stage만 아래 전체 전달 흐름의 필요한 부분을 실행
+  ↓
+Review stage가 있으면 ReviewCriteria를 실행 전에 고정
   ↓
 Designer Lead 1회 실행
   ├── Repository Explorer
@@ -288,10 +316,15 @@ Harness가 finding 적격성과 Test Gate 계산
   ↓
 통과 또는 분류된 rework
   ↓
-CompletionReport 생성
+선택된 profile의 요청 산출물 목록으로 CompletionReport 생성
 ```
 
-Review 실패는 Design 단계로 돌아간다.
+위 흐름은 `full-delivery` profile이다. 다른 profile은 자신이 요청한 산출물이
+완성되면 구현이나 테스트로 자동 진행하지 않고 완료된다.
+
+Review 실패는 현재 Workflow에 Design 단계가 있을 때만 Design 단계로
+돌아간다. 독립 검토 profile은 rework 제안을 별도 Artifact로 남기고 현재
+Task를 임의의 개발 profile로 확장하지 않는다.
 
 Test 실패는 결함 분류에 따라 다음으로 라우팅한다.
 
@@ -1803,11 +1836,15 @@ CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사�
 35. implementation defect가 Design이 아닌 Development로 라우팅된다.
 36. environment failure가 제품 failure로 오판되지 않는다.
 37. 실제 Codex dry-run에서 Agent 수와 격리 정책을 준수한다.
+38. concept-design은 DesignArtifact에서 완료되고 Development를 예약하지 않는다.
+39. review-existing은 ImportedArtifact를 target으로 사용하고 검토에서 완료된다.
+40. development-only와 test-only는 서로 또는 전체 전달 flow를 암묵적으로 시작하지 않는다.
+41. Workflow stage 순서와 Role은 versioned profile에서 resolve되며 core 상태 분기표에 고정되지 않는다.
 
 ### Skill 라우팅
 
-38. project skill을 Agent별로 복사하지 않고 한 위치에서 재사용한다.
-39. Designer의 시각화 Skill이 프론트엔드 production code를 수정할 수 없다.
+42. project skill을 Agent별로 복사하지 않고 한 위치에서 재사용한다.
+43. Designer의 시각화 Skill이 프론트엔드 production code를 수정할 수 없다.
 40. frontend Developer Run은 `ponytail`과 정확히 하나의 primary UI design Skill을 resolve한다.
 41. Python backend capability가 필요한데 승인된 Skill이 없으면 자동 설치하지 않고 preflight가 실패한다.
 42. Tester Run은 Developer 전용 Skill을 활성화할 수 없다.

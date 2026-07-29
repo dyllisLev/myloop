@@ -27,6 +27,7 @@
         "logical_artifact_id": {"type": "string"},
         "artifact_type": {
           "enum": [
+            "ImportedArtifact",
             "TaskBaseline",
             "DesignArtifact",
             "VerificationContract",
@@ -69,6 +70,7 @@
     },
     "content": {
       "oneOf": [
+        {"$ref": "#/$defs/ImportedArtifact"},
         {"$ref": "#/$defs/TaskBaseline"},
         {"$ref": "#/$defs/DesignArtifact"},
         {"$ref": "#/$defs/VerificationContract"},
@@ -98,6 +100,7 @@
     }
   },
   "$defs": {
+    "ImportedArtifact": {"$ref": "#/$defs/object", "required": ["source_name", "media_type", "source_digest", "encoding", "data"]},
     "TaskBaseline": {"$ref": "#/$defs/object", "required": ["task_id", "request_text", "requirements", "scope_version"]},
     "DesignArtifact": {"$ref": "#/$defs/object", "required": ["task_baseline_digest", "requirements_traceability", "design"]},
     "VerificationContract": {"$ref": "#/$defs/object", "required": ["contract_items", "design_artifact_digest"]},
@@ -117,7 +120,7 @@
     "TestEnvironmentManifest": {"$ref": "#/$defs/object", "required": ["environment_id", "isolation_group_id", "target_implementation_digest", "endpoint_or_cli_contract", "initial_state_digest", "credential_ref", "reset_strategy", "allowed_network_targets", "environment_digest"]},
     "TestReport": {"$ref": "#/$defs/object", "required": ["run_id", "run_status", "target_artifact_digest", "criteria_coverage", "test_cases", "findings", "recommendation"]},
     "GateEvaluation": {"$ref": "#/$defs/object", "required": ["gate_type", "decision", "target_artifact_digest", "report_ids", "eligible_blocking_finding_ids", "reasons"]},
-    "CompletionReport": {"$ref": "#/$defs/object", "required": ["task_id", "task_baseline_digest", "design_artifact_digest", "implementation_digest", "review_gate_digest", "test_gate_digest"]},
+    "CompletionReport": {"$ref": "#/$defs/object", "required": ["task_id", "task_baseline_digest", "workflow_profile_id", "requested_outputs", "output_artifacts"]},
     "AgentRunEvaluation": {"$ref": "#/$defs/object", "required": ["run_id", "metrics"]},
     "AuditEvent": {"$ref": "#/$defs/object", "required": ["audit_event_id", "event_type", "created_at"]},
     "ResolvedSkillSet": {"$ref": "#/$defs/object", "required": ["run_id", "role", "task_domains", "required_skills", "conditional_skills", "selected_skills", "disabled_conflicting_skills", "unresolved_capabilities", "resolution_policy_version", "resolved_skill_set_digest"]},
