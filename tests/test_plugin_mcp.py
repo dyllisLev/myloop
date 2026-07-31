@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN_ROOT = ROOT / "plugins" / "myloop"
+
+
+class McpSession:
+    def __init__(self) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "mcp_server.py"],
+            cwd=PLUGIN_ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self._request_id = 0
+
+    def close(self) -> None:
+        assert self.process.stdin is not None
+        assert self.process.stdout is not None
+        assert self.process.stderr is not None
+        self.process.stdin.close()
+        self.process.wait(timeout=5)
+        self.process.stdout.close()
+        self.process.stderr.close()
+
+    def notify(self, method: str) -> None:
+        assert self.process.stdin is not None
+        self.process.stdin.write(
+            json.dumps({"jsonrpc": "2.0", "method": method}) + "\n"
+        )
+        self.process.stdin.flush()
+
+    def request(
+        self, method: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        assert self.process.stdin is not None
+        assert self.process.stdout is not None
+        self._request_id += 1
+        message: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": self._request_id,
+            "method": method,
+        }
+        if params is not None:
+            message["params"] = params
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+
+class PluginMcpTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.session = McpSession()
+        response = self.session.request(
+            "initialize",
+            {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+        )
+        self.assertEqual("2025-11-25", response["result"]["protocolVersion"])
+        self.session.notify("notifications/initialized")
+
+    def tearDown(self) -> None:
+        self.session.close()
+
+    def test_lists_focused_and_advanced_tools(self) -> None:
+        response = self.session.request("tools/list", {})
+
+        self.assertEqual(
+            {
+                "myloop_initialize",
+                "myloop_upgrade",
+                "myloop_validate",
+                "myloop_command",
+            },
+            {tool["name"] for tool in response["result"]["tools"]},
+        )
+
+    def test_runs_bundled_runtime_without_global_cli(self) -> None:
+        response = self.session.request(
+            "tools/call",
+            {
+                "name": "myloop_command",
+                "arguments": {
+                    "root": str(ROOT),
+                    "arguments": ["workflow", "list"],
+                },
+            },
+        )
+        result = response["result"]
+
+        self.assertFalse(result["isError"])
+        self.assertEqual(0, result["structuredContent"]["exitCode"])
+        self.assertGreater(
+            len(result["structuredContent"]["result"]["profiles"]),
+            0,
+        )
+
+    def test_rejects_relative_workspace_root(self) -> None:
+        response = self.session.request(
+            "tools/call",
+            {
+                "name": "myloop_validate",
+                "arguments": {"root": ".", "mode": "static"},
+            },
+        )
+
+        self.assertTrue(response["result"]["isError"])
+        self.assertIn(
+            "root must be an absolute path",
+            response["result"]["structuredContent"]["message"],
+        )
+
+    def test_initializes_and_validates_from_bundled_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "target"
+            pending_response = self.session.request(
+                "tools/call",
+                {
+                    "name": "myloop_initialize",
+                    "arguments": {"root": str(target)},
+                },
+            )
+            pending = pending_response["result"]["structuredContent"]["result"]
+            completed_response = self.session.request(
+                "tools/call",
+                {
+                    "name": "myloop_initialize",
+                    "arguments": {
+                        "root": str(target),
+                        "session_id": pending["session_id"],
+                        "answers": {
+                            "purpose": "exercise the bundled harness",
+                            "outcomes": "one validated workspace",
+                            "constraints": "offline",
+                            "commands": "python -m unittest",
+                        },
+                    },
+                },
+            )
+            validation_response = self.session.request(
+                "tools/call",
+                {
+                    "name": "myloop_validate",
+                    "arguments": {"root": str(target), "mode": "static"},
+                },
+            )
+
+            completed = completed_response["result"]["structuredContent"]
+            validation = validation_response["result"]["structuredContent"]
+            self.assertEqual("needs_input", pending["status"])
+            self.assertEqual("initialized", completed["result"]["status"])
+            self.assertTrue((target / "AGENTS.md").is_file())
+            self.assertEqual("ok", validation["result"]["overall_status"])
+
+
+if __name__ == "__main__":
+    unittest.main()

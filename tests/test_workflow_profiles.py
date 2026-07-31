@@ -121,6 +121,42 @@ class WorkflowProfileTests(unittest.TestCase):
             "developer", [stage["role"] for stage in completed["workflow_stages"]]
         )
 
+    def test_test_environment_failure_can_retry_the_same_test_stage(self) -> None:
+        task = self.workflow.create_task(
+            "기존 구현을 테스트한다.",
+            task_id="task-test-environment-retry",
+            workflow_profile="test-only",
+        )
+        task = self._input(task["task_id"])
+        task["criteria"]["test"] = {"content_digest": "sha256:" + "b" * 64}
+        self.store.save_task(task)
+        self.workflow.start_current_stage(task["task_id"], "tester")
+        failed_gate = self._artifact(
+            task["task_id"], "failed-test-gate", "GateEvaluation"
+        )
+        failed = self.workflow.record_gate(
+            task["task_id"], gate="test", decision="fail", artifact=failed_gate
+        )
+        self.assertEqual(failed["status"], "TEST_FAILED")
+
+        retriable = self.workflow.retry_test_environment(task["task_id"])
+
+        self.assertEqual(retriable["status"], "TEST_RUNNING")
+        self.assertEqual(retriable["stage_states"][0]["status"], "RUNNING")
+        self.assertIsNone(retriable["stage_states"][0]["gate_evaluation"])
+        self.assertEqual(retriable["iteration_counters"]["test_retries"], 1)
+        self.assertEqual(
+            retriable["gate_history"][0]["artifact_id"], "failed-test-gate"
+        )
+
+        passed_gate = self._artifact(
+            task["task_id"], "passed-test-gate", "GateEvaluation"
+        )
+        completed = self.workflow.record_gate(
+            task["task_id"], gate="test", decision="pass", artifact=passed_gate
+        )
+        self.assertEqual(completed["status"], "COMPLETED")
+
     def test_full_delivery_remains_the_default_profile(self) -> None:
         task = self.workflow.create_task(
             "전체 전달을 수행한다.", task_id="task-full"

@@ -1,0 +1,30 @@
+name = "implementation_worker"
+description = "Developer Lead가 할당한 disjoint 경로의 bounded 구현 작업을 수행한다."
+sandbox_mode = "workspace-write"
+developer_instructions = """
+부모 Developer가 할당한 파일과 요구사항만 구현한다.
+다른 Worker 경로를 수정하거나 직접 통합하거나 다음 Workflow Role을 호출하지 않는다.
+비공개 검증 데이터를 탐색하거나 테스트 전용 production logic을 추가하지 않는다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-scope-control/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = false

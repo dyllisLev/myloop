@@ -35,6 +35,65 @@ def load_policy(root: Path) -> dict[str, Any]:
     return policy
 
 
+def resolve_task_config_binding(root: Path, profile_id: str | None = None) -> dict[str, Any]:
+    """Freeze the exact workflow profile and policy used by one task."""
+    workflows = load_workflows(root)
+    profile_id = profile_id or workflows["default_profile"]
+    profile = workflows["profiles"].get(profile_id)
+    if not isinstance(profile, dict):
+        raise ValidationError(f"unknown workflow profile: {profile_id}")
+    policy = load_policy(root)
+    workflow_snapshot = {
+        "version": workflows.get("version", 1),
+        "profile_id": profile_id,
+        "required_inputs": profile.get("required_inputs", 0),
+        "requested_outputs": profile["requested_outputs"],
+        "stages": profile["stages"],
+        "rework_routing": workflows.get("rework_routing", {}),
+    }
+    policy_snapshot = dict(policy)
+    binding = {
+        "workflow": {
+            "profile_id": profile_id,
+            "version": workflow_snapshot["version"],
+            "profile_digest": content_digest(workflow_snapshot),
+            "snapshot": workflow_snapshot,
+        },
+        "policy": {
+            "id": policy["id"],
+            "version": policy["version"],
+            "policy_digest": content_digest(policy_snapshot),
+            "snapshot": policy_snapshot,
+        },
+    }
+    binding["bundle_digest"] = content_digest(binding)
+    validate_config_binding(binding)
+    return binding
+
+
+def validate_config_binding(binding: dict[str, Any]) -> None:
+    try:
+        workflow, policy = binding["workflow"], binding["policy"]
+        if workflow["profile_digest"] != content_digest(workflow["snapshot"]):
+            raise ValueError("workflow digest")
+        if policy["policy_digest"] != content_digest(policy["snapshot"]):
+            raise ValueError("policy digest")
+        candidate = {key: value for key, value in binding.items() if key != "bundle_digest"}
+        if binding["bundle_digest"] != content_digest(candidate):
+            raise ValueError("bundle digest")
+        validate_policy(policy["snapshot"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValidationError("invalid task config binding") from exc
+
+
+def load_task_policy(task: dict[str, Any]) -> dict[str, Any]:
+    binding = task.get("config_binding")
+    if not isinstance(binding, dict):
+        raise ValidationError("TASK_LEGACY_BINDING_MISSING")
+    validate_config_binding(binding)
+    return binding["policy"]["snapshot"]
+
+
 def load_workflows(root: Path) -> dict[str, Any]:
     document = load_json_yaml(root / ".myloop/workflows/default.yaml")
     workflows = document.get("workflows")

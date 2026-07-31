@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "runtime_install_allowed": false,
+  "role_packs": {
+    "op": {
+      "required": ["myloop", "myloop-artifacts", "myloop-scope-control"],
+      "conditional": {}
+    },
+    "designer": {
+      "required": ["myloop-design", "myloop-artifacts", "myloop-scope-control"],
+      "conditional": {
+        "architecture": ["software-architecture-design"],
+        "architecture-decision": ["architecture-decision-records"],
+        "architecture-visualization": ["architecture-diagrams"],
+        "database-schema": ["database-schema-designer"]
+      }
+    },
+    "reviewer": {
+      "required": ["myloop-review", "myloop-artifacts", "myloop-scope-control"],
+      "conditional": {
+        "code-quality": ["code-review-and-quality"],
+        "overengineering": ["ponytail-review"]
+      }
+    },
+    "developer": {
+      "required": ["myloop-implement", "myloop-artifacts", "myloop-scope-control", "ponytail"],
+      "conditional": {
+        "astryx-xds": {"choose_one": ["astryx"]},
+        "frontend": {"choose_one": ["design-taste-frontend", "gpt-taste", "image-to-code"]},
+        "react-performance": ["vercel-react-best-practices"],
+        "typescript": ["typescript-best-practices"],
+        "fastapi": ["fastapi-python"],
+        "debugging": ["systematic-debugging"]
+      }
+    },
+    "tester": {
+      "required": ["myloop-test", "myloop-artifacts", "myloop-scope-control"],
+      "conditional": {
+        "browser-e2e": ["playwright"],
+        "python-testing": ["pytest-skill"],
+        "api-contract": ["api-contract-testing"],
+        "test-strategy": ["qa-testing-strategy"]
+      }
+    },
+    "repository_explorer": {
+      "required": ["myloop-artifacts", "myloop-scope-control"],
+      "conditional": {}
+    },
+    "documentation_researcher": {
+      "required": ["myloop-artifacts"],
+      "conditional": {
+        "openai-codex": ["openai-docs"],
+        "general-web": ["exa-web-search-free"]
+      }
+    },
+    "security_analyst": {
+      "required": ["myloop-artifacts", "myloop-scope-control"],
+      "conditional": {
+        "web-security": ["owasp-top-10"],
+        "binary-analysis": ["ghidra-cli-analysis"]
+      }
+    },
+    "implementation_worker": {
+      "required": ["myloop-implement", "myloop-artifacts", "myloop-scope-control", "ponytail"],
+      "conditional": {}
+    },
+    "test_worker": {
+      "required": ["myloop-test", "myloop-artifacts", "myloop-scope-control"],
+      "conditional": {}
+    }
+  }
+}

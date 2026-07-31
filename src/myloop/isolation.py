@@ -147,11 +147,6 @@ def build_context_envelope(
             else None
         ),
     )
-    if role == "tester":
-        for root in permission.readable_roots:
-            candidate = Path(root).expanduser().resolve()
-            if candidate == product or product in candidate.parents:
-                raise PermissionDenied("Tester context may not expose product source")
     if role in {"reviewer", "tester"} and not isolation_group_id:
         raise ValidationError("verification runs require an isolation group")
     envelope = {

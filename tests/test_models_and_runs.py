@@ -166,7 +166,7 @@ class ModelAndRunTests(unittest.TestCase):
         )
         service.register(child, task_id=self.task["task_id"])
         WorkflowService(self.repo.root).cancel(self.task["task_id"])
-        self.assertEqual(self.store.load_run("run-child")["status"], "CANCEL_REQUESTED")
+        self.assertEqual(self.store.load_run("run-child")["status"], "CANCELLED")
 
 
 if __name__ == "__main__":

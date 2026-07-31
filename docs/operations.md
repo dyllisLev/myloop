@@ -1,8 +1,51 @@
 # 운영과 문제 해결
 
+## Codex 데스크톱 사용자 전역 배포
+
+이 저장소는 구현 소스이며 운영 배포 대상은 macOS Codex 데스크톱의 사용자
+전역 환경이다. 전역 배포는 공식 Marketplace의 Plugin 하나로 관리한다.
+
+```bash
+codex plugin marketplace add dyllisLev/myloop --ref master
+codex plugin add myloop@myloop
+```
+
+구현 저장소 clone, editable tool, `~/.local/bin/myloop`, Root Skill
+심볼릭 링크는 운영 설치의 일부가 아니다. Plugin이 Root Skill, MCP server,
+Harness runtime과 workspace template을 함께 제공한다.
+
+명시적 업데이트:
+
+```bash
+codex plugin marketplace upgrade myloop
+codex plugin add myloop@myloop
+```
+
+### 배포 완료 검증
+
+다음 세 조건을 모두 만족해야 Codex 데스크톱 전역 배포가 완료된 것이다.
+
+1. `codex plugin list --json`에 `myloop@myloop`의 기대 버전이 나타난다.
+2. 새 Codex 작업에서 Plugin Skill과 `myloop` MCP tools가 발견된다.
+3. 새 Git 작업 저장소에서 `myloop_initialize` 후 `myloop_validate` static
+   모드가 통과한다.
+
+```bash
+codex plugin list --json
+```
+
+프로젝트 `.agents/skills/myloop`만 발견되거나 현재 저장소에서만
+`scripts/myloop`가 실행되는 상태는 전역 배포가 아니다. 설치 전부터 열려
+있던 작업에서 Skill이나 tools가 보이지 않으면 새 작업을 열고, 그래도
+보이지 않으면 Codex 데스크톱 앱을 재시작한다.
+
+`myloop_initialize`와 `myloop_upgrade`는 전역 설치 도구가 아니라 선택한
+작업 저장소에 실행 구성을 투영·갱신하는 Plugin tool이다.
+
 ## Preflight
 
-항상 다음 순서로 실행한다.
+Plugin은 `myloop_validate`로 다음 순서를 실행한다. 저장소 개발자는 동일한
+엔진을 내부 script로 직접 검증할 수 있다.
 
 ```bash
 scripts/myloop validate-static --json

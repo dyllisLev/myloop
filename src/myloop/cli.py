@@ -4,11 +4,15 @@ import argparse
 import base64
 import json
 import mimetypes
+import sys
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from myloop.config import load_policy
+from myloop.config import load_task_policy
+from myloop.integrity import inspect_task
+from myloop.reconcile import reconcile
+from myloop.operations import OperationService
 from myloop.adapters import (
     execute_codex_plan,
     prepare_native_spawn,
@@ -106,7 +110,14 @@ def _template_root(value: str | None) -> Path:
 
 
 def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
-    return initialize_project(_root(args), _template_root(args.template))
+    return initialize_project(
+        _root(args),
+        _template_root(args.template),
+        resume=args.resume,
+        answers=Path(args.answers) if args.answers else None,
+        cancel=args.cancel,
+        interactive=not args.json and sys.stdin.isatty(),
+    )
 
 
 def cmd_upgrade(args: argparse.Namespace) -> dict[str, Any]:
@@ -171,6 +182,8 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
         return service.resume(args.task_id)
     if args.task_command == "cancel":
         return service.cancel(args.task_id)
+    if args.task_command == "retry-test-environment":
+        return service.retry_test_environment(args.task_id)
     if args.task_command == "complete":
         task = service.store.load_task(args.task_id)
         task = transition(task, TaskStatus.COMPLETED)
@@ -222,6 +235,11 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     root = _root(args)
     service = RunService(root)
     if args.run_command == "register":
+        task_binding = service.store.load_task(args.task_id)["config_binding"]
+        if args.workflow_version is not None and args.workflow_version != task_binding["workflow"]["version"]:
+            raise ValidationError("CONFIG_BINDING_MISMATCH")
+        if args.policy_version is not None and args.policy_version != task_binding["policy"]["version"]:
+            raise ValidationError("CONFIG_BINDING_MISMATCH")
         run = AgentRun(
             run_id=args.run_id or f"run-{uuid4().hex[:12]}",
             agent_profile_version=args.profile_version,
@@ -231,8 +249,8 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
             attempt=1,
             supersedes_run_id=None,
             context_envelope_digest=args.context_envelope_digest,
-            workflow_version=args.workflow_version,
-            policy_version=args.policy_version,
+            workflow_version=task_binding["workflow"]["version"],
+            policy_version=task_binding["policy"]["version"],
             resolved_skill_set_digest=args.resolved_skill_set_digest,
             target_artifact_digest=args.target_artifact_digest,
             depth=args.depth,
@@ -341,6 +359,12 @@ def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_artifact(args: argparse.Namespace) -> dict[str, Any]:
     store = WorkspaceStore(_root(args))
+    if args.artifact_command == "migrate-storage":
+        return {"artifacts": store.migrate_artifact_storage(args.task_id, apply=args.apply, compact=args.compact), "dry_run": not args.apply}
+    if args.artifact_command == "hydrate":
+        return {"hydrated": store.hydrate_artifact_storage(args.task_id)}
+    if args.artifact_command == "rollback-storage":
+        return {"restored": store.rollback_artifact_storage(args.operation_id)}
     if args.artifact_command == "import":
         artifact = _import_input_artifact(
             root=_root(args),
@@ -472,6 +496,8 @@ def _import_input_artifact(
     source = path.resolve()
     if not source.is_file():
         raise ValidationError(f"input artifact is not a regular file: {path}")
+    source_bytes = source.read_bytes()
+    blob = WorkspaceStore(root).put_blob_if_absent(source_bytes)
     content = {
         "source_name": source.name,
         "media_type": media_type
@@ -479,7 +505,9 @@ def _import_input_artifact(
         or "application/octet-stream",
         "source_digest": file_digest(source),
         "encoding": "base64",
-        "data": base64.b64encode(source.read_bytes()).decode("ascii"),
+        "data": base64.b64encode(source_bytes).decode("ascii"),
+        "source_bytes_digest": blob["blob_digest"],
+        "source_bytes_ref": {**blob, "encoding": "raw", "media_type": media_type or mimetypes.guess_type(source.name)[0] or "application/octet-stream", "source_bytes_digest": blob["blob_digest"]},
     }
     validate_artifact_content("ImportedArtifact", content)
     return WorkspaceStore(root).seal_artifact(
@@ -514,7 +542,7 @@ def cmd_finding(args: argparse.Namespace) -> dict[str, Any]:
             expected_types={"ReviewCriteria", "TestCriteria"},
         )
     )
-    policy = load_policy(root)
+    policy = load_task_policy(WorkspaceStore(root).load_task(args.task_id))
     return evaluate_finding(
         finding,
         frozen_authority_refs=_authority_refs(criteria),
@@ -535,18 +563,19 @@ def cmd_gate(args: argparse.Namespace) -> dict[str, Any]:
     )
     criteria = _content(criteria_document)
     report_type = "ReviewReport" if args.stage == "review" else "TestReport"
-    reports = [
-        _content(
-            _sealed_artifact_file(
+    reports = []
+    for path in args.report:
+        document = _sealed_artifact_file(
                 root=root,
                 task_id=args.task_id,
                 path=path,
                 expected_types={report_type},
             )
-        )
-        for path in args.report
-    ]
-    policy = load_policy(root)
+        report = _content(document)
+        report.update({"artifact_id": document["artifact"]["artifact_id"], "metadata_producer_run_id": document["artifact"]["producer_run_id"], "producer_run_id": document["artifact"]["producer_run_id"]})
+        reports.append(report)
+    task = store.load_task(args.task_id)
+    policy = load_task_policy(task)
     execution = policy["execution"][args.stage]
     result = evaluate_gate(
         gate_type=args.stage,
@@ -562,6 +591,9 @@ def cmd_gate(args: argparse.Namespace) -> dict[str, Any]:
         required_completed_reports=execution["required_completed_reports"],
         required_passes=execution["required_passes"],
         fail_on_severity=set(policy["gates"][args.stage]["fail_on_severity"]),
+        registered_runs={run["run_id"]: run for run in store.list_runs() if run.get("task_id") == args.task_id},
+        task_config_bundle_digest=task["config_binding"]["bundle_digest"],
+        non_blocking_absences=set(criteria.get("non_blocking_absences", [])),
     ).to_dict()
     artifact_id = f"{args.stage}-gate-{uuid4().hex[:8]}"
     sealed = store.seal_artifact(
@@ -614,6 +646,21 @@ def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
     return {"events": events, "count": len(events)}
 
 
+def cmd_inspect(args: argparse.Namespace) -> dict[str, Any]:
+    store = WorkspaceStore(_root(args)); task = store.load_task(args.task_id)
+    return {"task_id": args.task_id, "findings": inspect_task(task, store.list_runs())}
+
+
+def cmd_reconcile(args: argparse.Namespace) -> dict[str, Any]:
+    return reconcile(WorkspaceStore(_root(args)), args.task_id, apply=args.apply)
+
+
+def cmd_op(args: argparse.Namespace) -> dict[str, Any]:
+    excluded = {"root", "command", "json", "idempotency_key", "action", "task_id"}
+    payload = {key: value for key, value in vars(args).items() if key not in excluded and value is not None}
+    return OperationService(_root(args)).execute(task_id=args.task_id, action=args.action, idempotency_key=args.idempotency_key, payload=payload)
+
+
 def cmd_skills(args: argparse.Namespace) -> dict[str, Any]:
     return SkillResolver(_root(args)).resolve(
         run_id=args.run_id, role=args.role, task_domains=args.domain
@@ -649,8 +696,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", default=".", help="target repository root")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    init = sub.add_parser("init")
+    init = sub.add_parser(
+        "init",
+        description="Enter :cancel at an interactive prompt to cancel the pending init session.",
+    )
     init.add_argument("--template")
+    init.add_argument("--resume", help="resume a pending init session")
+    init.add_argument("--answers", help="JSON answers for a resumed session")
+    init.add_argument("--cancel", action="store_true", help="cancel a pending init session")
     _add_json_flag(init)
 
     upgrade = sub.add_parser("upgrade")
@@ -706,7 +759,14 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--goal-id")
     create.add_argument("--input", action="append", default=[])
     _add_json_flag(create)
-    for command in ("status", "pause", "resume", "cancel", "complete"):
+    for command in (
+        "status",
+        "pause",
+        "resume",
+        "cancel",
+        "retry-test-environment",
+        "complete",
+    ):
         leaf = task_sub.add_parser(command)
         leaf.add_argument("--task-id", required=True)
         _add_json_flag(leaf)
@@ -714,6 +774,14 @@ def build_parser() -> argparse.ArgumentParser:
     next_parser = sub.add_parser("next")
     next_parser.add_argument("--task-id", required=True)
     _add_json_flag(next_parser)
+    inspect = sub.add_parser("inspect"); inspect.add_argument("--task-id", required=True); _add_json_flag(inspect)
+    reconcile_parser = sub.add_parser("reconcile"); reconcile_parser.add_argument("--task-id", required=True); reconcile_parser.add_argument("--apply", action="store_true"); reconcile_parser.add_argument("--idempotency-key"); _add_json_flag(reconcile_parser)
+    op = sub.add_parser("op")
+    op.add_argument("action", choices=["stage-launch", "peer-launch", "bind-launch", "ingest-output", "gate", "status", "reconcile"])
+    op.add_argument("--task-id", required=True); op.add_argument("--idempotency-key", required=True); op.add_argument("--apply", action="store_true")
+    op.add_argument("--run-id"); op.add_argument("--role"); op.add_argument("--profile-version"); op.add_argument("--isolation-group-id"); op.add_argument("--resolved-skill-set-digest"); op.add_argument("--target-artifact-digest"); op.add_argument("--context-envelope-digest")
+    op.add_argument("--claim-id"); op.add_argument("--agent-id"); op.add_argument("--session-id"); op.add_argument("--turn-id")
+    op.add_argument("--artifact-id"); op.add_argument("--version", type=int); op.add_argument("--gate-type", choices=["review", "test"]); op.add_argument("--decision", choices=["pass", "fail", "blocked"]); _add_json_flag(op)
 
     workflow = sub.add_parser("workflow")
     workflow_sub = workflow.add_subparsers(dest="workflow_command", required=True)
@@ -744,8 +812,8 @@ def build_parser() -> argparse.ArgumentParser:
     register.add_argument("--isolation-group-id", required=True)
     register.add_argument("--parent-run-id")
     register.add_argument("--context-envelope-digest", default="pending")
-    register.add_argument("--workflow-version", type=int, default=1)
-    register.add_argument("--policy-version", type=int, default=2)
+    register.add_argument("--workflow-version", type=int)
+    register.add_argument("--policy-version", type=int)
     register.add_argument("--resolved-skill-set-digest", required=True)
     register.add_argument("--target-artifact-digest")
     register.add_argument("--depth", type=int, default=1)
@@ -793,6 +861,12 @@ def build_parser() -> argparse.ArgumentParser:
     import_artifact.add_argument("--artifact-id", required=True)
     import_artifact.add_argument("--media-type")
     _add_json_flag(import_artifact)
+    migrate = artifact_sub.add_parser("migrate-storage")
+    migrate.add_argument("--task-id", required=True); migrate.add_argument("--apply", action="store_true"); migrate.add_argument("--compact", action="store_true"); _add_json_flag(migrate)
+    hydrate = artifact_sub.add_parser("hydrate")
+    hydrate.add_argument("--task-id", required=True); _add_json_flag(hydrate)
+    rollback = artifact_sub.add_parser("rollback-storage")
+    rollback.add_argument("--operation-id", required=True); _add_json_flag(rollback)
     seal = artifact_sub.add_parser("seal")
     seal.add_argument("--task-id", required=True)
     seal.add_argument("--file", required=True)
@@ -879,6 +953,12 @@ def dispatch(args: argparse.Namespace) -> Any:
         return cmd_task(args)
     if args.command == "next":
         return cmd_next(args)
+    if args.command == "inspect":
+        return cmd_inspect(args)
+    if args.command == "reconcile":
+        return cmd_reconcile(args)
+    if args.command == "op":
+        return cmd_op(args)
     if args.command == "workflow":
         return cmd_workflow(args)
     if args.command == "criteria":
@@ -920,6 +1000,11 @@ def main(argv: list[str] | None = None) -> int:
             "conflicts",
         }:
             return 2
+        if args.command == "init":
+            if result["status"] == "needs_input":
+                return 2
+            if result["status"] == "cancelled":
+                return 130
         return 0
     except MyLoopError as exc:
         payload = {"error": exc.code, "message": str(exc), "details": exc.details}

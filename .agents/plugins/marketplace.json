@@ -1,0 +1,20 @@
+{
+  "name": "myloop",
+  "interface": {
+    "displayName": "MyLoop"
+  },
+  "plugins": [
+    {
+      "name": "myloop",
+      "source": {
+        "source": "local",
+        "path": "./plugins/myloop"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

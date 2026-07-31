@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myloop.local/schemas/finding.schema.json",
+  "type": "object",
+  "required": [
+    "finding_id",
+    "finding_type",
+    "authority_refs",
+    "target_artifact_digest",
+    "artifact_locations",
+    "severity",
+    "confidence",
+    "evidence",
+    "demonstrated_violation",
+    "impact",
+    "correction_condition",
+    "scope_delta",
+    "blocking_recommendation"
+  ],
+  "properties": {
+    "finding_id": {"type": "string"},
+    "finding_type": {
+      "enum": [
+        "requirement_violation",
+        "mandatory_policy_violation",
+        "contract_ambiguity",
+        "implementation_defect",
+        "environment_blocked",
+        "exploratory_observation",
+        "optional_improvement",
+        "scope_change_request"
+      ]
+    },
+    "authority_refs": {"type": "array", "items": {"type": "string"}},
+    "target_artifact_digest": {"type": "string"},
+    "artifact_locations": {"type": "array"},
+    "severity": {"enum": ["info", "minor", "major", "critical", "blocker"]},
+    "confidence": {},
+    "evidence": {},
+    "demonstrated_violation": {},
+    "impact": {},
+    "correction_condition": {},
+    "scope_delta": {"enum": ["none", "required", "optional", "new_requirement"]},
+    "blocking_recommendation": {"type": "boolean"}
+  }
+}

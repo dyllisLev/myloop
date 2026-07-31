@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myloop.local/schemas/policy.schema.json",
+  "type": "object",
+  "required": ["policy"],
+  "properties": {
+    "policy": {
+      "type": "object",
+      "required": ["id", "version", "execution", "delegation", "model_routing", "isolation", "gates", "scope_control", "rework"],
+      "properties": {
+        "model_routing": {
+          "type": "object",
+          "required": [
+            "available_models",
+            "available_reasoning_efforts",
+            "op",
+            "roles",
+            "escalation"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from myloop.canonical import content_digest
+from myloop.config import load_task_policy
 from myloop.errors import ConflictError, ValidationError
 from myloop.storage import WorkspaceStore, utc_now
 
@@ -35,6 +36,7 @@ class CriteriaService:
 
     def freeze_review(self, task_id: str) -> dict[str, Any]:
         task = self.store.load_task(task_id)
+        policy = load_task_policy(task)
         if task["criteria"]["review"] is not None:
             raise ConflictError("ReviewCriteria is already frozen")
         _assert_can_freeze(task, "review")
@@ -58,6 +60,12 @@ class CriteriaService:
             "criteria": criteria,
             "frozen_at": utc_now(),
             "policy_version": task["policy_version"],
+            "task_config_bundle_digest": task["config_binding"]["bundle_digest"],
+            "policy_digest": task["config_binding"]["policy"]["policy_digest"],
+            "workflow_profile_digest": task["config_binding"]["workflow"]["profile_digest"],
+            "artifact_maturity": _review_maturity(task),
+            "abstraction_profile_id": "concept-v1" if _review_maturity(task) == "concept" else "implementation-v1",
+            "non_blocking_absences": (["implementation_algorithm", "complete_state_event_matrix", "deployment_procedure"] if _review_maturity(task) == "concept" else []),
         }
         artifact = self.store.seal_artifact(
             task_id=task_id,
@@ -82,6 +90,7 @@ class CriteriaService:
         groups: list[str],
     ) -> dict[str, Any]:
         task = self.store.load_task(task_id)
+        load_task_policy(task)
         if task["criteria"]["test"] is not None:
             raise ConflictError("TestCriteria is already frozen")
         _assert_can_freeze(task, "test")
@@ -123,6 +132,9 @@ class CriteriaService:
             "public_acceptance_contract": public_contract,
             "frozen_at": utc_now(),
             "policy_version": task["policy_version"],
+            "task_config_bundle_digest": task["config_binding"]["bundle_digest"],
+            "policy_digest": task["config_binding"]["policy"]["policy_digest"],
+            "workflow_profile_digest": task["config_binding"]["workflow"]["profile_digest"],
         }
         artifact = self.store.seal_artifact(
             task_id=task_id,
@@ -153,6 +165,11 @@ class CriteriaService:
         task["criteria"]["test"] = artifact["artifact"]["content_digest"]
         self.store.save_task(task)
         return artifact
+
+
+def _review_maturity(task: dict[str, Any]) -> str:
+    profile_id = task.get("config_binding", {}).get("workflow", {}).get("profile_id", task.get("workflow_profile_id"))
+    return "concept" if profile_id == "concept-design" else "implementation"
 
 
 def _assert_can_freeze(task: dict[str, Any], criteria_kind: str) -> None:

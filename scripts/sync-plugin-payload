@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Regenerate the self-contained MyLoop plugin payload from repository sources."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN_ROOT = ROOT / "plugins" / "myloop"
+PAYLOAD_ROOT = PLUGIN_ROOT / "payload"
+sys.path.insert(0, str(ROOT / "src"))
+
+from myloop.installation import INIT_COMPONENTS, UPGRADE_COMPONENTS  # noqa: E402
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main() -> int:
+    declared_components = tuple(
+        sorted(set(INIT_COMPONENTS) | set(UPGRADE_COMPONENTS))
+    )
+    components = tuple(
+        relative
+        for relative in declared_components
+        if not any(
+            Path(relative).is_relative_to(Path(parent))
+            for parent in declared_components
+            if parent != relative
+        )
+    )
+    if PAYLOAD_ROOT.exists():
+        shutil.rmtree(PAYLOAD_ROOT)
+    PAYLOAD_ROOT.mkdir(parents=True)
+
+    for relative in components:
+        source = ROOT / relative
+        destination = PAYLOAD_ROOT / relative
+        if source.is_dir():
+            shutil.copytree(
+                source,
+                destination,
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+        elif source.is_file():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        else:
+            raise FileNotFoundError(f"plugin payload source is missing: {relative}")
+
+    files = {
+        path.relative_to(PAYLOAD_ROOT).as_posix(): _digest(path)
+        for path in sorted(PAYLOAD_ROOT.rglob("*"))
+        if path.is_file()
+    }
+    (PAYLOAD_ROOT / ".generated.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "source_components": list(declared_components),
+                "files": files,
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"Synced {len(files)} files into {PAYLOAD_ROOT}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

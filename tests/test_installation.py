@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import shutil
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from myloop.installation import (
     MANIFEST_RELATIVE,
@@ -23,19 +26,111 @@ class InstallationTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def test_init_records_managed_files_without_overwriting_project_files(self) -> None:
+    def test_init_preserves_existing_agents_without_state_changes(self) -> None:
         self.root.mkdir()
         agents = self.root / "AGENTS.md"
         agents.write_text("project instructions\n", encoding="utf-8")
 
         result = initialize_project(self.root, PROJECT_ROOT)
 
-        self.assertEqual(result["status"], "initialized")
+        self.assertEqual(result["status"], "preserved_existing")
         self.assertEqual(agents.read_text(encoding="utf-8"), "project instructions\n")
-        self.assertTrue((self.root / MANIFEST_RELATIVE).is_file())
-        self.assertTrue(
-            (self.root / "ai-development-harness-master-prompt-ko.md").is_file()
+        self.assertEqual(result["copied"], [])
+        self.assertFalse((self.root / ".myloop").exists())
+
+    def test_cancelled_init_session_cannot_be_resumed(self) -> None:
+        pending = initialize_project(self.root, PROJECT_ROOT)
+        cancelled = initialize_project(
+            self.root,
+            PROJECT_ROOT,
+            resume=pending["session_id"],
+            cancel=True,
         )
+        session_path = (
+            self.root
+            / ".myloop/private/init-sessions"
+            / f"{pending['session_id']}.json"
+        )
+        cancelled_state = session_path.read_bytes()
+        answers = self.root / "answers.json"
+        answers.write_text(
+            '{"purpose":"p","outcomes":"o","constraints":"c","commands":"cmd"}',
+            encoding="utf-8",
+        )
+
+        self.assertEqual(cancelled["status"], "cancelled")
+        with self.assertRaisesRegex(ValidationError, "cannot be resumed"):
+            initialize_project(
+                self.root,
+                PROJECT_ROOT,
+                resume=pending["session_id"],
+            )
+        with self.assertRaisesRegex(ValidationError, "cannot be resumed"):
+            initialize_project(
+                self.root,
+                PROJECT_ROOT,
+                resume=pending["session_id"],
+                answers=answers,
+            )
+        self.assertEqual(session_path.read_bytes(), cancelled_state)
+        self.assertFalse((self.root / "AGENTS.md").exists())
+
+    def test_interactive_cancel_token_marks_session_terminal(self) -> None:
+        pending = initialize_project(self.root, PROJECT_ROOT)
+        with patch("builtins.input", return_value=":cancel"):
+            cancelled = initialize_project(
+                self.root,
+                PROJECT_ROOT,
+                resume=pending["session_id"],
+                interactive=True,
+            )
+
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertTrue((self.root / ".myloop").is_dir())
+        self.assertFalse((self.root / "AGENTS.md").exists())
+        with self.assertRaisesRegex(ValidationError, "cannot be resumed"):
+            initialize_project(
+                self.root,
+                PROJECT_ROOT,
+                resume=pending["session_id"],
+            )
+
+    def test_agents_symlink_is_rejected_before_state_changes(self) -> None:
+        self.root.mkdir()
+        outside = Path(self.temporary.name) / "outside-agents"
+        outside.write_text("outside\n", encoding="utf-8")
+        agents = self.root / "AGENTS.md"
+        agents.symlink_to(outside)
+
+        with self.assertRaisesRegex(ValidationError, "AGENTS.md"):
+            initialize_project(self.root, PROJECT_ROOT)
+
+        self.assertTrue(agents.is_symlink())
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside\n")
+        self.assertFalse((self.root / ".myloop").exists())
+
+    def test_concurrent_fresh_init_reuses_one_pending_session(self) -> None:
+        barrier = Barrier(2)
+
+        def initialize() -> dict:
+            barrier.wait()
+            return initialize_project(self.root, PROJECT_ROOT)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: initialize(), range(2)))
+
+        self.assertEqual(
+            {result["status"] for result in results},
+            {"needs_input"},
+        )
+        self.assertEqual(
+            len({result["session_id"] for result in results}),
+            1,
+        )
+        sessions = list(
+            (self.root / ".myloop/private/init-sessions").glob("*.json")
+        )
+        self.assertEqual(len(sessions), 1)
 
     def test_upgrade_rejects_uninitialized_target(self) -> None:
         with self.assertRaisesRegex(ValidationError, "myloop init"):

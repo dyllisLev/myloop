@@ -6,7 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 from myloop.canonical import content_digest
-from myloop.config import load_workflows
+from myloop.config import load_workflows, resolve_task_config_binding
 from myloop.errors import TransitionError, ValidationError
 from myloop.goals import GoalService
 from myloop.storage import WorkspaceStore, utc_now
@@ -130,6 +130,7 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     TaskStatus.REWORK_REQUIRED: {
         TaskStatus.DESIGN_RUNNING,
         TaskStatus.DEVELOPMENT_RUNNING,
+        TaskStatus.TEST_RUNNING,
         TaskStatus.PAUSING,
         TaskStatus.CANCELLING,
     },
@@ -226,22 +227,21 @@ class WorkflowService:
         task_id: str | None = None,
         requirements: list[dict[str, str]] | None = None,
         workflow_version: int | None = None,
-        policy_version: int = 1,
+        policy_version: int | None = None,
         workflow_profile: str | None = None,
         goal_id: str | None = None,
     ) -> dict[str, Any]:
         if not request_text.strip():
             raise ValidationError("task request must not be empty")
         self.store.initialize()
-        workflows = load_workflows(self.root)
-        profile_id = workflow_profile or workflows["default_profile"]
-        profile = workflows["profiles"].get(profile_id)
-        if not isinstance(profile, dict):
-            raise ValidationError(
-                f"unknown workflow profile: {profile_id}",
-                details={"available_profiles": sorted(workflows["profiles"])},
-            )
-        version = workflows.get("version", 1) if workflow_version is None else workflow_version
+        binding = resolve_task_config_binding(self.root, workflow_profile)
+        profile_id = binding["workflow"]["profile_id"]
+        profile = binding["workflow"]["snapshot"]
+        version = binding["workflow"]["version"]
+        if workflow_version is not None and workflow_version != version:
+            raise ValidationError("CONFIG_BINDING_MISMATCH")
+        if policy_version is not None and policy_version != binding["policy"]["version"]:
+            raise ValidationError("CONFIG_BINDING_MISMATCH")
         stages = [dict(stage) for stage in profile["stages"]]
         task_id = task_id or f"task-{uuid4().hex[:12]}"
         now = utc_now()
@@ -260,6 +260,10 @@ class WorkflowService:
                     "stages": stages,
                 }
             ),
+            "config_binding": binding,
+            "integrity_state": "VALID",
+            "state_schema_version": 2,
+            "revision": 1,
             "workflow_stages": stages,
             "current_stage_index": 0,
             "stage_states": [
@@ -275,7 +279,10 @@ class WorkflowService:
             "required_inputs": profile.get("required_inputs", 0),
             "input_artifacts": [],
             "requested_outputs": list(profile["requested_outputs"]),
-            "policy_version": policy_version,
+            "policy_version": binding["policy"]["version"],
+            "iteration_counters": {"design_reworks": 0, "development_reworks": 0, "test_retries": 0},
+            "lineage_head_revision_id": None,
+            "checkpoint": None,
             "created_at": now,
             "updated_at": now,
             "paused_from": None,
@@ -458,6 +465,62 @@ class WorkflowService:
         self.store.save_task(task)
         return task
 
+    def retry_test_environment(self, task_id: str) -> dict[str, Any]:
+        task = self.store.load_task(task_id)
+        stage, state = _current_stage(task)
+        if (
+            TaskStatus(task["status"]) != TaskStatus.TEST_FAILED
+            or stage is None
+            or state is None
+            or stage["id"] != "test"
+            or state["status"] != "FAILED"
+        ):
+            raise TransitionError(
+                "only a failed test stage can retry its environment"
+            )
+
+        counters = task.setdefault(
+            "iteration_counters",
+            {
+                "design_reworks": 0,
+                "development_reworks": 0,
+                "test_retries": 0,
+            },
+        )
+        retry_limit = int(
+            task["config_binding"]["policy"]["snapshot"]["rework"][
+                "max_test_retries"
+            ]
+        )
+        if int(counters.get("test_retries", 0)) >= retry_limit:
+            task["checkpoint"] = {
+                "code": "USER_CHECKPOINT_REQUIRED",
+                "reason": "test_retry_budget_exhausted",
+            }
+            self.store.save_task(task)
+            return self.pause(task_id)
+
+        previous_gate = state.get("gate_evaluation")
+        if previous_gate is not None:
+            task.setdefault("gate_history", []).append(
+                {**previous_gate, "superseded_at": utc_now()}
+            )
+        counters["test_retries"] = int(counters.get("test_retries", 0)) + 1
+        state["status"] = "RUNNING"
+        state["gate_evaluation"] = None
+        state.pop("completed_at", None)
+        task = _set_status(task, TaskStatus.REWORK_REQUIRED)
+        task = _set_status(task, TaskStatus.TEST_RUNNING)
+        self.store.save_task(task)
+        self.store.append_audit(
+            {
+                "event_type": "task.test_environment_retry_ready",
+                "task_id": task_id,
+                "test_retry": counters["test_retries"],
+            }
+        )
+        return task
+
     def _assert_task_artifact(
         self, task_id: str, artifact: dict[str, Any]
     ) -> None:
@@ -513,11 +576,16 @@ class WorkflowService:
         for run in self.store.list_runs():
             if run.get("run_id") not in active_ids:
                 continue
-            if run.get("status") in {"QUEUED", "RUNNING"}:
+            if run.get("status") == "QUEUED":
+                run["status"] = "CANCELLED"
+                self.store.save_run(run)
+            elif run.get("status") == "RUNNING":
                 run["status"] = "CANCEL_REQUESTED"
                 self.store.save_run(run)
-        task = transition(task, TaskStatus.CANCELLED)
-        task["active_run_ids"] = []
+        remaining = [run["run_id"] for run in self.store.list_runs() if run.get("task_id") == task_id and run.get("status") in {"QUEUED", "RUNNING", "CANCEL_REQUESTED"}]
+        task["active_run_ids"] = remaining
+        if not remaining:
+            task = transition(task, TaskStatus.CANCELLED)
         self.store.save_task(task)
         self.store.append_audit(
             {"event_type": "task.cancelled", "task_id": task_id}

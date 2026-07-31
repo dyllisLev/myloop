@@ -23,6 +23,66 @@
 
 ---
 
+## 0. 구현 저장소와 배포·적용 대상
+
+이 저장소는 MyLoop 하네스의 **구현·검증·릴리스 소스**다. 제품의 기본
+배포·적용 대상은 현재 저장소나 특정 target repository가 아니라
+**macOS Codex 데스크톱 앱의 사용자 전역 환경**이다.
+
+완전한 사용자 전역 배포는 공식 Codex Plugin과 그 안에 포함된 구성요소를
+제공해야 한다.
+
+```text
+myloop@myloop Plugin
+├── OP Root Skill
+├── MyLoop MCP server
+└── versioned Harness runtime + workspace template
+```
+
+Codex 데스크톱의 새 작업은 어느 저장소에서 시작해도 설치된 Plugin의 Root
+Skill을 발견하고 `$myloop`를 호출할 수 있어야 한다. 사용자에게 구현
+저장소 clone, `uv tool install`, `~/.local/bin/myloop`, 또는
+`~/.agents/skills/myloop` 심볼릭 링크를 요구하지 않는다.
+
+공식 Codex 배포 채널을 위해 구현 저장소는 versioned `myloop` Plugin과
+repo Marketplace catalog도 제공한다.
+
+```text
+.agents/plugins/marketplace.json
+plugins/myloop/.codex-plugin/plugin.json
+plugins/myloop/.mcp.json
+plugins/myloop/mcp_server.py
+plugins/myloop/skills/myloop/SKILL.md
+plugins/myloop/payload/...
+```
+
+Plugin version은 Python distribution version과 일치해야 하며 Plugin의 OP
+Skill은 저장소의 canonical Root Skill과 동일해야 한다. `payload`는 현재
+Harness CLI, Hook, Custom Agent, Policy, schema, 역할 Skill과 workspace
+template을 self-contained하게 포함해야 한다. Git Marketplace snapshot과
+설치된 Plugin은 사용자가 다음 공식 Codex 명령으로 명시적으로 갱신한다.
+
+```bash
+codex plugin marketplace upgrade myloop
+codex plugin add myloop@myloop
+```
+
+Plugin 갱신은 작업 저장소 projection을 암묵적으로 변경하지 않는다.
+갱신된 Skill과 MCP runtime은 새 Codex 세션에서 사용한다.
+
+Plugin의 `myloop_initialize`와 `myloop_upgrade` MCP tool은 제품을 Codex
+전역에 설치하는 명령이 아니다. 설치된 Plugin runtime이 선택한 작업
+저장소에 Custom Agent, Hook, Policy, 역할 Skill, schema와 상태 저장소를
+투영하고 갱신하는 workspace binding 도구다. 프로젝트별 Hook과 Custom
+Agent를 사용자 전역 Codex 설정에 강제로 적용하지 않는다.
+
+배포 인수 검증은 깨끗한 `CODEX_HOME`에 Marketplace와 Plugin을 설치하고,
+프로젝트 밖에서 Plugin Skill과 MCP server가 발견되는지 확인한다. MCP
+handshake, tool discovery, bundled runtime 명령, 새 Git 저장소의
+`myloop_initialize`와 `myloop_validate`를 검증한다.
+
+---
+
 ## 1. 제품 범위
 
 ### 1.1 만들어야 하는 것
@@ -30,7 +90,8 @@
 이 하네스는 다음 Codex-native 구성요소의 조합이다.
 
 ```text
-Codex Main Agent를 OP로 만드는 Root Skill
+Codex Plugin에서 Main Agent를 OP로 만드는 Root Skill
+Plugin-bundled MyLoop runtime과 MCP tools
 Project-scoped Custom Agents
 역할별 재사용 Skills
 Workflow / Policy 설정
@@ -734,6 +795,7 @@ Policy: 몇 번 실행하고 무엇을 통과로 보는가
 
 Skill을 Agent마다 복사 설치하지 않는다.
 
+- OP Root Skill은 `myloop@myloop` Plugin에 한 번 설치한다.
 - project skill은 `.agents/skills/`에 한 번 설치한다.
 - user 또는 plugin skill은 Codex가 발견한 원본을 재사용한다.
 - Custom Agent는 Role과 Task Domain에 따라 허용된 Skill만 binding한다.
@@ -1635,6 +1697,10 @@ runtime state, private artifacts, credentials, transcripts, test evidence는 적
 초기화된 프로젝트에 새 Harness 버전을 반영할 때 `init`을 재사용하지 않고
 `myloop upgrade`를 사용한다.
 
+여기서 설치는 Plugin 배포가 아니라 선택한 작업 저장소에 대한 최초
+workspace binding을 뜻한다. Codex Plugin 배포는 별도 공식 설치 절차와
+인수 검증을 가진다.
+
 Upgrade는 다음 계약을 지킨다.
 
 - 기본 실행은 dry-run이며 파일을 변경하지 않는다.
@@ -1776,9 +1842,12 @@ policy:
 
 ---
 
-## 17. 결정적 Harness CLI
+## 17. 결정적 Harness 엔진과 Plugin MCP surface
 
-작은 로컬 CLI를 구현한다. CLI는 모델을 호출하거나 별도 Agent Runtime을 만들지 않는다.
+작은 로컬 CLI 엔진을 구현하고 Plugin의 dependency-free stdio MCP server가
+그 엔진을 호출한다. CLI는 개발·Hook·내부 호환 surface이며 사용자 전역
+설치 entrypoint가 아니다. MCP server와 CLI는 모델을 호출하거나 별도 Agent
+Runtime을 만들지 않는다.
 
 최소 명령:
 
@@ -1802,7 +1871,10 @@ myloop retry
 myloop audit
 ```
 
-CLI는 JSON output 모드를 지원하여 Skill과 Hook이 안정적으로 사용할 수 있게 한다.
+CLI는 JSON output 모드를 지원하여 MCP server와 Hook이 안정적으로 사용할
+수 있게 한다. Plugin은 최소 `myloop_initialize`, `myloop_upgrade`,
+`myloop_validate`, `myloop_command` tool을 제공하고 absolute workspace
+root를 명시적으로 받는다.
 
 필수 책임:
 
@@ -1956,7 +2028,7 @@ G8. Goal budget이 소진되면 연결 Task의 새 Run scheduling이 거부된�
 
 작업 완료 시 최소 다음을 제공한다.
 
-- 동작 가능한 Codex-native Harness CLI
+- 동작 가능한 Codex-native Harness engine과 Plugin MCP server
 - `AGENTS.md`
 - project `.codex/config.toml`
 - custom agent TOML 파일
@@ -1967,7 +2039,10 @@ G8. Goal budget이 소진되면 연결 Task의 새 Run scheduling이 거부된�
 - 모든 Artifact/Context/Gate schema
 - fixture 기반 자동 테스트
 - 실제 Codex dry-run 절차와 결과
-- 설치 또는 target repository 초기화 명령
+- clone이나 별도 CLI 설치가 없는 Codex Plugin 설치·업데이트·검증 명령
+- Codex Plugin manifest와 repo Marketplace catalog
+- Codex Marketplace 명시적 갱신·Plugin 재설치 명령
+- target repository 초기화·upgrade 명령
 - README
 - Architecture와 ADR
 - Agent hierarchy 문서
@@ -1975,14 +2050,10 @@ G8. Goal budget이 소진되면 연결 Task의 새 Run scheduling이 거부된�
 - Scope-control 문서
 - 운영·문제 해결 문서
 
-README에는 다음을 실제로 수행할 수 있는 명령을 제공한다.
-
-```bash
-myloop init
-myloop upgrade
-myloop task create --request request.md
-myloop task status
-```
+README에는 Plugin 설치 명령과 `myloop_initialize`, `myloop_upgrade`,
+`myloop_validate`, `myloop_command`을 통해 init, upgrade, task create,
+task status를 실제로 수행하는 절차를 제공한다. 개발 저장소의 내부 CLI
+검증 명령은 별도로 구분한다.
 
 Codex에서는 다음과 같이 시작할 수 있어야 한다.
 

@@ -1,0 +1,177 @@
+{
+  "policy": {
+    "id": "codex-native-strict",
+    "version": 2,
+    "execution": {
+      "design": {"instances_per_input": 1},
+      "review": {
+        "instances_per_input": 2,
+        "required_completed_reports": 2,
+        "required_passes": 2
+      },
+      "development": {"instances_per_input": 1},
+      "test": {
+        "instances_per_input": 2,
+        "required_completed_reports": 2,
+        "required_passes": 2
+      }
+    },
+    "delegation": {
+      "hard_max_active_agents_including_primary": 20,
+      "default_max_active_agents": 10,
+      "max_depth": 2,
+      "default_max_children_per_agent": 3,
+      "role_limits": {
+        "designer": {"max_helpers_per_instance": 3},
+        "reviewer": {"max_helpers_per_instance": 1},
+        "developer": {"max_helpers_per_instance": 4},
+        "tester": {"max_helpers_per_instance": 2}
+      }
+    },
+    "model_routing": {
+      "available_models": [
+        "gpt-5.6-terra",
+        "codex-auto-review",
+        "gpt-5.6-sol"
+      ],
+      "available_reasoning_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "op": {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "high"
+      },
+      "roles": {
+        "designer": {
+          "tiers": [
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "reviewer": {
+          "tiers": [
+            {"model": "codex-auto-review", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "developer": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "tester": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "codex-auto-review", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"}
+          ]
+        },
+        "repository_explorer": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"}
+          ]
+        },
+        "documentation_researcher": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"}
+          ]
+        },
+        "security_analyst": {
+          "tiers": [
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "xhigh"}
+          ]
+        },
+        "implementation_worker": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "high"},
+            {"model": "gpt-5.6-sol", "reasoning_effort": "high"}
+          ]
+        },
+        "test_worker": {
+          "tiers": [
+            {"model": "gpt-5.6-terra", "reasoning_effort": "low"},
+            {"model": "gpt-5.6-terra", "reasoning_effort": "medium"},
+            {"model": "codex-auto-review", "reasoning_effort": "high"}
+          ]
+        }
+      },
+      "escalation": {
+        "authorized_role": "op",
+        "require_reason": true,
+        "allowed_reasons": [
+          "complexity",
+          "ambiguity",
+          "security_risk",
+          "critical_path",
+          "prior_run_blocked",
+          "prior_run_failed",
+          "insufficient_evidence",
+          "user_requested"
+        ]
+      }
+    },
+    "isolation": {
+      "review_groups_share_data": false,
+      "test_groups_share_data": false,
+      "peer_reports_visible_before_seal": false,
+      "share_transcripts": false,
+      "share_scratchpads": false,
+      "child_permission_mode": "intersection",
+      "strict_validation_mode": true
+    },
+    "blinding": {
+      "freeze_test_criteria_before_development": true,
+      "developer_can_read_public_contract": true,
+      "developer_can_read_private_test_plan": false,
+      "tester_can_read_source": false,
+      "tester_can_read_developer_transcript": false,
+      "tester_can_read_developer_self_tests": false
+    },
+    "gates": {
+      "review": {
+        "fail_on_severity": ["blocker", "critical", "major"],
+        "require_all_pass": true
+      },
+      "test": {
+        "fail_on_severity": ["blocker", "critical", "major"],
+        "require_all_pass": true
+      }
+    },
+    "scope_control": {
+      "reviewer_may_add_requirements": false,
+      "tester_may_add_requirements": false,
+      "unreferenced_findings_block_gate": false,
+      "implementation_prescriptions_allowed": false,
+      "test_only_product_logic_allowed": false,
+      "speculative_abstraction_blocks_gate": false
+    },
+    "rework": {
+      "review_failure_target": "design",
+      "design_defect_target": "design",
+      "implementation_defect_target": "development",
+      "environment_failure_target": "retry_test_environment",
+      "max_design_iterations": 5,
+      "max_development_iterations": 5,
+      "max_test_retries": 3
+    },
+    "finding_churn": {
+      "preserve_finding_id_across_iterations": true,
+      "reopen_resolved_finding_requires_new_evidence": true,
+      "new_blocker_after_first_review_requires": [
+        "changed_artifact_causality",
+        "previously_unavailable_evidence",
+        "critical_security_justification"
+      ]
+    }
+  }
+}

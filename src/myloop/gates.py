@@ -22,6 +22,7 @@ def evaluate_finding(
     *,
     frozen_authority_refs: set[str],
     fail_on_severity: set[str],
+    non_blocking_absences: set[str] | None = None,
 ) -> dict[str, Any]:
     validate_finding(finding)
     reasons: list[str] = []
@@ -44,6 +45,9 @@ def evaluate_finding(
         reasons.append("below_blocking_severity")
     if not finding["blocking_recommendation"]:
         reasons.append("not_recommended_as_blocking")
+    absence = finding.get("absence_category")
+    if absence and absence in (non_blocking_absences or set()):
+        reasons.append("maturity_not_required")
     eligible = not reasons
     evaluation = {
         "finding_id": finding["finding_id"],
@@ -64,6 +68,10 @@ class GateResult:
     eligible_blocking_finding_ids: list[str]
     reasons: list[str]
     finding_evaluations: list[dict[str, Any]]
+    accepted_report_slots: list[dict[str, Any]] | None = None
+    rejected_reports: list[dict[str, Any]] | None = None
+    distinct_run_ids: list[str] | None = None
+    distinct_isolation_group_ids: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,6 +82,10 @@ class GateResult:
             "eligible_blocking_finding_ids": self.eligible_blocking_finding_ids,
             "reasons": self.reasons,
             "finding_evaluations": self.finding_evaluations,
+            "accepted_report_slots": self.accepted_report_slots or [],
+            "rejected_reports": self.rejected_reports or [],
+            "distinct_run_ids": self.distinct_run_ids or [],
+            "distinct_isolation_group_ids": self.distinct_isolation_group_ids or [],
         }
 
 
@@ -88,41 +100,57 @@ def evaluate_gate(
     required_completed_reports: int,
     required_passes: int,
     fail_on_severity: set[str],
+    registered_runs: dict[str, dict[str, Any]] | None = None,
+    assignments: dict[str, dict[str, Any]] | None = None,
+    task_config_bundle_digest: str | None = None,
+    non_blocking_absences: set[str] | None = None,
 ) -> GateResult:
     if gate_type not in {"review", "test"}:
         raise ValidationError("gate_type must be review or test")
     if not (required_passes <= required_completed_reports <= instances_per_input):
         raise ValidationError("invalid gate quorum")
     reasons: list[str] = []
+    rejected: list[dict[str, Any]] = []
+    accepted_slots: list[dict[str, Any]] = []
+    seen_runs: set[str] = set()
+    seen_groups: set[str] = set()
     active_reports = [
         report
         for report in reports
         if report.get("run_status") not in {"superseded", "cancelled"}
     ]
+    if registered_runs is not None:
+        canonical_reports = []
+        for report in active_reports:
+            run_id = report.get("run_id")
+            run = registered_runs.get(str(run_id))
+            reason = None
+            if not run: reason = "unknown_run"
+            elif not run.get("canonical", True): reason = "noncanonical_run"
+            elif run.get("status") in {"SUPERSEDED", "CANCELLED"}: reason = "inactive_run"
+            elif report.get("producer_run_id", run_id) != run_id: reason = "producer_run_mismatch"
+            elif report.get("metadata_producer_run_id", run_id) != run_id: reason = "metadata_producer_run_mismatch"
+            elif run.get("role") != ("reviewer" if gate_type == "review" else "tester"): reason = "run_role_mismatch"
+            elif run.get("status") not in {"COMPLETED", "RUNNING", "BLOCKED", "FAILED"}: reason = "run_status_mismatch"
+            elif run.get("target_artifact_digest") != report.get("target_artifact_digest"): reason = "run_target_mismatch"
+            elif task_config_bundle_digest and run.get("task_config_bundle_digest") != task_config_bundle_digest: reason = "config_binding_mismatch"
+            elif assignments is not None and (not assignments.get(str(run_id)) or assignments[str(run_id)].get("expected_report_artifact_id") not in {None, report.get("artifact_id"), report.get("report_id")}): reason = "assignment_mismatch"
+            group = run.get("isolation_group_id") if run else None
+            if not reason and (run_id in seen_runs or group in seen_groups): reason = "duplicate_run_or_group"
+            if reason:
+                rejected.append({"report_id": report.get("report_id"), "reason": reason})
+            else:
+                seen_runs.add(str(run_id)); seen_groups.add(str(group)); canonical_reports.append(report)
+                accepted_slots.append({"run_id": run_id, "isolation_group_id": group, "report_id": report.get("report_id")})
+        active_reports = canonical_reports
     report_ids = [str(report.get("report_id", report.get("run_id"))) for report in active_reports]
     if any(report.get("run_status") == "blocked" for report in active_reports):
-        return GateResult(
-            gate_type,
-            "blocked",
-            target_artifact_digest,
-            report_ids,
-            [],
-            ["one_or_more_runs_blocked"],
-            [],
-        )
+        return GateResult(gate_type, "blocked", target_artifact_digest, report_ids, [], ["one_or_more_runs_blocked"], [], accepted_slots, rejected, sorted(seen_runs), sorted(seen_groups))
     completed = [
         report for report in active_reports if report.get("run_status") == "completed"
     ]
     if len(completed) < required_completed_reports:
-        return GateResult(
-            gate_type,
-            "incomplete",
-            target_artifact_digest,
-            report_ids,
-            [],
-            ["insufficient_completed_reports"],
-            [],
-        )
+        return GateResult(gate_type, "incomplete", target_artifact_digest, report_ids, [], ["insufficient_completed_reports"], [], accepted_slots, rejected, sorted(seen_runs), sorted(seen_groups))
     if len(active_reports) != instances_per_input:
         reasons.append("unexpected_report_count")
     if any(
@@ -152,6 +180,7 @@ def evaluate_gate(
                 finding,
                 frozen_authority_refs=frozen_authority_refs,
                 fail_on_severity=fail_on_severity,
+                non_blocking_absences=non_blocking_absences,
             )
             finding_evaluations.append(evaluation)
             if evaluation["eligible"]:
@@ -179,7 +208,7 @@ def evaluate_gate(
         report_ids,
         sorted(set(eligible_blockers)),
         sorted(set(reasons)),
-        finding_evaluations,
+        finding_evaluations, accepted_slots, rejected, sorted(seen_runs), sorted(seen_groups),
     )
 
 

@@ -15,5 +15,6 @@ dist/
 !.myloop/audit/.gitkeep
 .myloop/private/
 .myloop/locks/
+.myloop/blobs/
 
 .codex/hook_outputs/

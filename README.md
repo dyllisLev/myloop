@@ -5,51 +5,97 @@ artifact, 격리, 고정 기준과 결정적 gate를 관리하는 개발 루프�
 Agent platform, API server, UI, DB, queue 또는 별도 model runtime service를
 만들지 않는다. 모델 선택은 Codex가 지원하는 Run별 override만 사용한다.
 
+## 제품과 배포 대상
+
+이 저장소는 **MyLoop 하네스의 구현 소스**다. 완성된 하네스의 기본
+배포·적용 대상은 이 저장소 자체나 개별 target repository가 아니라
+**macOS Codex 데스크톱 앱의 사용자 전역 환경**이다.
+
+전역 배포는 공식 Codex Plugin 하나를 설치한다.
+
+- OP Root Skill
+- stdio MCP server
+- versioned Harness runtime과 workspace template
+
+Codex 데스크톱의 새 작업은 어느 저장소에서 시작하더라도 Plugin Root
+Skill을 발견하고 `$myloop`를 호출할 수 있어야 한다. Plugin의
+`myloop_initialize`와 `myloop_upgrade` tool은 전역 제품을 다시 배포하는
+도구가 아니다. 선택한 작업 저장소에 versioned Custom Agent, Hook, Policy,
+역할 Skill과 상태 디렉터리를 투영하는 workspace binding 도구다.
+
+Custom Agent와 Hook을 사용자 전역 설정에 강제로 추가하지 않는다. Plugin
+Root Skill이 OP 진입점을 제공하고, 각 작업 저장소가 명시적으로 초기화될
+때만 그 저장소에 필요한 실행 경계를 설치한다.
+
 ## 요구 환경
 
 - Python 3.11+
-- Codex CLI
+- macOS Codex 데스크톱 앱
+- Codex CLI 또는 데스크톱 앱 번들 Codex 바이너리
 - 실제 strict validation에는 Git 저장소와 호환되는 Codex subagent 설정
-- runtime Python dependency 없음
+- Plugin runtime의 외부 Python package dependency 없음
 
-## 설치와 초기화
+## Codex 데스크톱 전역 설치와 업데이트
 
-현재 저장소에서 바로 실행:
-
-```bash
-scripts/myloop init
-scripts/myloop validate-static
-scripts/myloop doctor
-```
-
-editable command 설치:
+Codex의 공식 Git Marketplace를 등록하고 Plugin을 설치한다. 구현 저장소를
+clone하거나 `uv tool install`, `curl | sh`, Skill 심볼릭 링크를 만들 필요가
+없다.
 
 ```bash
-python3 -m pip install -e .
-myloop init
+codex plugin marketplace add dyllisLev/myloop --ref master
+codex plugin add myloop@myloop
 ```
 
-다른 target repository 초기화:
+Codex 시작 시 Plugin을 자동 갱신하는 공식 기능은 없다. 사용자가 다음
+명령으로 Marketplace snapshot과 설치본을 명시적으로 갱신한다.
 
 ```bash
-myloop --root /path/to/target init --template /path/to/myloop
+codex plugin marketplace upgrade myloop
+codex plugin add myloop@myloop
 ```
 
-기존 파일은 덮어쓰지 않는다. runtime 상태와 private 검증 데이터는
-`.gitignore` 대상이다.
+설치 버전을 확인한 뒤 새 Codex 작업을 연다.
+
+```bash
+codex plugin list --json
+```
+
+이미 열려 있던 작업은 Plugin Skill과 MCP tool 목록을 캐시할 수 있으므로
+업데이트 후 새 작업을 열거나 Codex 데스크톱 앱을 재시작한다.
+
+## 작업 저장소 초기화
+
+Plugin 설치 후 대상 저장소에서 `$myloop`를 호출하면 Root Skill이
+`myloop_initialize`로 실행 구성을 투영하고 `myloop_validate`의 static과
+doctor 모드를 실행한다. 다른 target repository도 tool의 `root`에 그
+저장소의 absolute path를 넘길 뿐 별도 template 경로가 필요하지 않다.
+
+`init`은 먼저 README, manifest, 문서와 source layout을 제한적으로 조사해
+프로젝트 목적, 의도한 결과, 작업 제약, 운영 명령의 근거를 찾는다. 발견된
+명령은 실행하지 않는다. 근거가 부족하면 질문별 `needs_input` 결과와 resume
+session을 남기며 `AGENTS.md`를 만들지 않는다. JSON 모드는 절대 prompt하지
+않고 이 경우 exit 2를 반환한다.
+
+`myloop_initialize`의 `answers`는 `purpose`, `outcomes`, `constraints`,
+`commands` 문자열 키를 포함하는 object다. 완료된 session은 재실행해도
+쓰지 않고 같은 결과를 반환한다. 취소는 같은 tool에 `session_id`와
+`cancel=true`를 넘긴다. 취소된 session은 `AGENTS.md`를 생성하지 않는다. 기존
+`AGENTS.md`, `.gitignore`, 기타 사용자 경로는 보존된다. 새 `AGENTS.md`는
+충분한 근거가 있을 때만 마지막에 원자적으로 생성하며, 근거 위치를 Evidence
+섹션에 기록한다. runtime 상태와 private 검증 데이터는 `.gitignore` 대상이다.
 
 ## 기본 사용
 
-```bash
-myloop init
-myloop task create --request request.md
-myloop task status --task-id task-id
-myloop criteria freeze-review --task-id task-id
-myloop next --task-id task-id
+Codex에서 자연어로 시작한다.
+
+```text
+$myloop 이 요구사항을 역할 격리형 개발 루프로 진행해줘
 ```
 
-모든 명령은 leaf command 뒤에 `--json`을 붙여 machine-readable 출력을
-낼 수 있다.
+Root Skill은 일반 Harness 연산을 `myloop_command`의 argument array로
+호출한다. 예를 들어 workflow 조회는 `["workflow", "list"]`, Task 상태
+조회는 `["task", "status", "--task-id", "task-id"]`다. 내부 CLI는 JSON
+output을 사용하지만 사용자가 전역 실행 파일을 설치할 필요는 없다.
 
 여러 Task에 걸친 장기 목적이 사용자가 명시한 경우에만 Goal을 만든다.
 Task 연결도 명시적이며, Goal objective는 Task의 요구사항이나 Review/Test
@@ -120,14 +166,13 @@ $myloop 이 요구사항을 역할 격리형 개발 루프로 진행해줘
 OP는 먼저 doctor와 static validation을 실행한다. 두 결과에 blocker가 있으면
 실제 Agent를 시작하지 않는다.
 
-## 주요 명령
+## `myloop_command` 명령 vocabulary
 
 ```text
-myloop init
 myloop doctor
 myloop validate-static
 myloop goal create|status|list|pause|resume|block|complete|record-usage
-myloop task create|status|pause|resume|cancel|complete
+myloop task create|status|pause|resume|cancel|retry-test-environment|complete
 myloop next
 myloop criteria freeze-review|freeze-test
 myloop run register|status|launch-config
@@ -140,6 +185,10 @@ myloop skills resolve
 myloop adapter prepare-strict
 myloop audit
 ```
+
+`init`, `upgrade`, `doctor`, `validate-static`은 각각 focused Plugin tool을
+사용한다. 위 목록은 `myloop_command.arguments`에서 사용하는 내부 CLI
+vocabulary이며 별도 전역 CLI 설치 명령이 아니다.
 
 `adapter prepare-strict`는 Reviewer/Tester 입력만 별도 private cwd에 staging하고
 Codex CLI launch plan을 만든다. `--execute`는 doctor가 모두 통과할 때만
@@ -159,6 +208,8 @@ Baseline→Design→Review→Development→Test→Complete를 검증한다.
 ## 문서
 
 - [아키텍처](docs/architecture.md)
+- [Plugin-native 배포 ADR](docs/adr/0003-plugin-native-distribution.md)
+- [Codex Plugin 배포와 업데이트](docs/plugin-distribution.md)
 - [Agent 계층](docs/agent-hierarchy.md)
 - [데이터 격리](docs/data-isolation.md)
 - [범위 통제](docs/scope-control.md)

@@ -18,6 +18,7 @@ class NativeSpawnPlan:
     model: str
     reasoning_effort: str
     fork_turns: str
+    claim_id: str
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -26,6 +27,7 @@ class NativeSpawnPlan:
             "model": self.model,
             "reasoning_effort": self.reasoning_effort,
             "fork_turns": self.fork_turns,
+            "claim_id": self.claim_id,
         }
 
 
@@ -61,12 +63,16 @@ def prepare_native_spawn(*, root: Path, run_id: str) -> NativeSpawnPlan:
     reasoning_effort = run.get("model_reasoning_effort")
     if not isinstance(model, str) or not isinstance(reasoning_effort, str):
         raise ValidationError("Run must pin model and reasoning effort before spawn")
+    claim_id = run.get("launch_claim", {}).get("claim_id")
+    if not isinstance(claim_id, str):
+        raise ValidationError("native spawn requires a prepared launch claim")
     return NativeSpawnPlan(
         run_id=run_id,
         agent_type=run["role"],
         model=model,
         reasoning_effort=reasoning_effort,
         fork_turns="none",
+        claim_id=claim_id,
     )
 
 

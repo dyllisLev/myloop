@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from myloop.config import load_policy
+from myloop.config import load_task_policy
 from myloop.errors import ConflictError, TransitionError, ValidationError
 from myloop.goals import GoalService
 from myloop.model_routing import select_model
@@ -38,8 +38,8 @@ class RunService:
         *,
         task_id: str,
     ) -> AgentRun:
-        policy = load_policy(self.root)
         task = self.store.load_task(task_id)
+        policy = load_task_policy(task)
         if task["status"] in {
             "PAUSING",
             "PAUSED",
@@ -80,8 +80,19 @@ class RunService:
             existing_children=existing_children,
             role=run_role,
         )
-        if run.policy_version != policy["version"]:
-            raise ValidationError("Run policy version does not match frozen policy")
+        binding = task["config_binding"]
+        # Programmatic legacy callers did not carry binding fields.  Treat them
+        # as an assertion-free request and persist only the frozen projection.
+        legacy_projection = all(getattr(run, name) is None for name in ("task_config_bundle_digest", "workflow_profile_digest", "policy_digest"))
+        if not legacy_projection and (run.policy_version != binding["policy"]["version"] or run.workflow_version != binding["workflow"]["version"]):
+            raise ValidationError("CONFIG_BINDING_MISMATCH")
+        run.workflow_version = binding["workflow"]["version"]
+        run.policy_version = binding["policy"]["version"]
+        for name, value in (("task_config_bundle_digest", binding["bundle_digest"]), ("workflow_profile_digest", binding["workflow"]["profile_digest"]), ("policy_digest", binding["policy"]["policy_digest"])):
+            supplied = getattr(run, name)
+            if supplied is not None and supplied != value:
+                raise ValidationError("CONFIG_BINDING_MISMATCH")
+            setattr(run, name, value)
         selection = select_model(
             policy,
             role=run.role,
@@ -134,6 +145,11 @@ class RunService:
                     f"{run_role} peer Runs require unique isolation groups"
                 )
         payload = run.to_dict()
+        payload["launch_claim"] = {
+            "claim_id": f"claim-{uuid4().hex}", "status": "PREPARED", "expected_agent_type": run_role,
+            "operation_id": f"op-{uuid4().hex}", "prepared_at": utc_now(), "bound_at": None,
+            "codex_agent_id": None, "session_id": None, "turn_id": None, "failure_code": None,
+        }
         payload["task_id"] = task_id
         payload["created_at"] = utc_now()
         goal_id = task.get("goal_id")
@@ -165,6 +181,37 @@ class RunService:
                 "model_escalation_reason": run.model_escalation_reason,
             }
         )
+        return run
+
+    def prepare_claim(self, task_id: str, run: AgentRun, idempotency_key: str) -> AgentRun:
+        """Register a durable, idempotent launch reservation."""
+        existing = [item for item in self.store.list_runs() if item.get("task_id") == task_id and item.get("idempotency_key") == idempotency_key]
+        if existing:
+            if existing[0].get("idempotency_input_digest") != run.context_envelope_digest:
+                raise ConflictError("IDEMPOTENCY_CONFLICT")
+            return AgentRun.from_dict({key: existing[0][key] for key in AgentRun.__dataclass_fields__ if key in existing[0]})
+        registered = self.register(run, task_id=task_id)
+        document = self.store.load_run(registered.run_id)
+        document["idempotency_key"] = idempotency_key
+        document["idempotency_input_digest"] = run.context_envelope_digest
+        self.store.save_run(document)
+        return registered
+
+    def bind_claim(self, claim_id: str, *, agent_id: str, session_id: str, turn_id: str) -> dict[str, Any]:
+        matches = [item for item in self.store.list_runs() if item.get("launch_claim", {}).get("claim_id") == claim_id]
+        if len(matches) != 1:
+            raise ValidationError("CLAIM_CONFLICT")
+        run = matches[0]
+        identities = {agent_id, session_id, turn_id}
+        if any(item.get("run_id") != run["run_id"] and identities & {value for value in (item.get("codex_agent_id"), item.get("session_id"), item.get("turn_id")) if value} for item in self.store.list_runs()):
+            raise ConflictError("CLAIM_CONFLICT")
+        claim = run["launch_claim"]
+        if claim["status"] != "PREPARED":
+            raise ConflictError("CLAIM_CONFLICT")
+        claim.update({"status": "BOUND", "codex_agent_id": agent_id, "session_id": session_id, "turn_id": turn_id, "bound_at": utc_now()})
+        run.update({"codex_agent_id": agent_id, "session_id": session_id, "turn_id": turn_id, "status": "RUNNING"})
+        self.store.save_run(run)
+        self.store.append_audit({"event_type": "run.claim_bound", "task_id": run["task_id"], "run_id": run["run_id"], "claim_id": claim_id})
         return run
 
     def update_status(self, run_id: str, status: RunStatus) -> dict[str, Any]:
@@ -204,6 +251,10 @@ class RunService:
                 item for item in task.get("active_run_ids", []) if item != run_id
             ]
             self.store.save_task(task)
+            if task.get("status") == "CANCELLING" and not task["active_run_ids"]:
+                from myloop.workflow import TaskStatus, transition
+                task = transition(task, TaskStatus.CANCELLED)
+                self.store.save_task(task)
         return run
 
     def retry(
@@ -237,7 +288,7 @@ class RunService:
             else escalation_reason
         )
         select_model(
-            load_policy(self.root),
+            load_task_policy(self.store.load_task(original_document["task_id"])),
             role=original.role,
             tier=next_tier,
             escalation_reason=next_reason,

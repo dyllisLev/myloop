@@ -1,0 +1,12 @@
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+
+[features]
+multi_agent = true
+hooks = true
+
+# Codex 0.144.1 Desktop uses the MultiAgentV2 limit. This value includes
+# the primary agent, so 20 means primary + at most 19 concurrent subagents.
+[features.multi_agent_v2]
+enabled = true
+max_concurrent_threads_per_session = 20

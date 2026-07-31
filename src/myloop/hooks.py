@@ -57,17 +57,11 @@ def _deny(reason: str) -> dict[str, Any]:
 def on_subagent_start(
     store: WorkspaceStore, payload: dict[str, Any]
 ) -> dict[str, Any]:
-    agent_type = payload.get("agent_type")
-    queued = [
-        run
-        for run in store.list_runs()
-        if run.get("role") == agent_type
-        and run.get("status") == "QUEUED"
-        and not run.get("codex_agent_id")
-    ]
-    if len(queued) != 1:
+    claim_id = payload.get("claim_id")
+    queued = [run for run in store.list_runs() if run.get("launch_claim", {}).get("claim_id") == claim_id]
+    if len(queued) != 1 or queued[0].get("launch_claim", {}).get("status") != "PREPARED":
         return {
-            "systemMessage": "MyLoop could not map this subagent to exactly one registered Run."
+            "systemMessage": "MyLoop requires an explicit prepared launch claim; tool access is denied."
         }
     run = queued[0]
     run.update(
@@ -78,6 +72,7 @@ def on_subagent_start(
             "session_id": payload.get("session_id"),
         }
     )
+    run["launch_claim"].update({"status": "BOUND", "codex_agent_id": payload.get("agent_id"), "session_id": payload.get("session_id"), "turn_id": payload.get("turn_id")})
     store.save_run(run)
     context = "MyLoop Run " + run["run_id"]
     envelope_path = run.get("context_envelope_path")

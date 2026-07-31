@@ -1,0 +1,32 @@
+{
+  "name": "myloop",
+  "version": "0.1.0",
+  "description": "Codex-native role-isolated development workflow harness",
+  "author": {
+    "name": "dyllisLev",
+    "url": "https://github.com/dyllisLev"
+  },
+  "homepage": "https://github.com/dyllisLev/myloop",
+  "repository": "https://github.com/dyllisLev/myloop",
+  "keywords": [
+    "codex",
+    "development-workflow",
+    "role-isolation"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "MyLoop",
+    "shortDescription": "Run role-isolated workflows",
+    "longDescription": "Run traceable Codex development workflows with bounded delegation, immutable artifacts, isolated review and test groups, and deterministic gates.",
+    "developerName": "dyllisLev",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Role-isolated development workflows",
+      "Immutable workflow artifacts",
+      "Independent review and test gates"
+    ],
+    "websiteURL": "https://github.com/dyllisLev/myloop",
+    "defaultPrompt": "Run this task through the MyLoop harness."
+  }
+}

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import json
+import re
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -14,7 +16,6 @@ from myloop.storage import WorkspaceStore, utc_now
 
 
 INIT_COMPONENTS = (
-    "AGENTS.md",
     ".gitignore",
     "pyproject.toml",
     "ai-development-harness-master-prompt-ko.md",
@@ -59,13 +60,109 @@ UPGRADE_COMPONENTS = (
 )
 
 MANIFEST_RELATIVE = Path(".myloop/private/install-manifest.json")
+INIT_SESSION_DIR = Path(".myloop/private/init-sessions")
+_FACTS = ("purpose", "outcomes", "constraints", "commands")
+_FACT_PATTERNS = {
+    "purpose": re.compile(r"^(?:purpose|project purpose|목적)\s*:\s*(.+)$", re.I),
+    "outcomes": re.compile(r"^(?:outcomes?|intended outcomes?|결과)\s*:\s*(.+)$", re.I),
+    "constraints": re.compile(r"^(?:constraints?|working constraints?|제약)\s*:\s*(.+)$", re.I),
+    "commands": re.compile(r"^(?:commands?|operational commands?|명령)\s*:\s*(.+)$", re.I),
+}
+_SECTION_FACTS = {
+    "purpose": "purpose",
+    "intended outcomes": "outcomes",
+    "constraints": "constraints",
+    "commands": "commands",
+}
+_MARKDOWN_HEADING = re.compile(
+    r"^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$"
+)
+_MARKDOWN_LIST_PREFIX = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+")
 
 
-def initialize_project(target: Path, template: Path) -> dict[str, Any]:
+def initialize_project(
+    target: Path,
+    template: Path,
+    *,
+    resume: str | None = None,
+    answers: Path | None = None,
+    cancel: bool = False,
+    interactive: bool = False,
+) -> dict[str, Any]:
     target = target.resolve()
     template = template.resolve()
     target.mkdir(parents=True, exist_ok=True)
+    agents = target / "AGENTS.md"
+    if agents.is_symlink():
+        raise ValidationError("init path contains a symlink: AGENTS.md")
+    if agents.is_file() and resume is None and answers is None and not cancel:
+        return {
+            "status": "preserved_existing",
+            "root": str(target),
+            "copied": [],
+            "evidence": {},
+            "warnings": [],
+        }
     _assert_runtime_boundary(target)
+    if (answers is not None or cancel) and not resume:
+        raise ValidationError("--answers and --cancel require --resume")
+    if answers is not None and cancel:
+        raise ValidationError("--answers and --cancel cannot be used together")
+    facts, evidence = _research(target)
+    store = WorkspaceStore(target)
+    store.initialize()
+    with store.lock("init"):
+        session = _load_session(target, resume) if resume else _load_pending_session(target)
+        if session and session["status"] == "completed":
+            return session["result"]
+        if session and session["status"] == "cancelled":
+            raise ValidationError("cancelled init session cannot be resumed")
+        if cancel:
+            assert session is not None
+            session["status"] = "cancelled"
+            _save_session(target, session)
+            return {"status": "cancelled", "root": str(target), "session_id": session["session_id"]}
+        if answers is not None:
+            assert session is not None
+            _merge_answers(session["answers"], _read_answers(answers))
+            session["status"] = "researching"
+            _save_session(target, session)
+        if session:
+            facts.update(session["answers"])
+            for key in session["answers"]:
+                evidence[key] = [{"source": f"session:{session['session_id']}", "line": 0}]
+        missing = [key for key in _FACTS if not facts.get(key)]
+        copied = _project_init(target, template)
+        if missing:
+            if session is None:
+                session = {"session_id": f"init-{uuid4().hex}", "status": "needs_input", "answers": {}}
+            session["status"] = "needs_input"
+            _save_session(target, session)
+            result = _needs_input(target, session["session_id"], missing)
+            if interactive:
+                supplied = _prompt_answers(missing)
+                if supplied is None:
+                    session["status"] = "cancelled"
+                    _save_session(target, session)
+                    return {"status": "cancelled", "root": str(target), "session_id": session["session_id"]}
+                _merge_answers(session["answers"], supplied)
+                _save_session(target, session)
+                facts.update(supplied)
+                for key in supplied:
+                    evidence[key] = [{"source": f"session:{session['session_id']}", "line": 0}]
+                if any(not facts.get(key) for key in _FACTS):
+                    return result
+            else:
+                return result
+        result = _finish_init(target, facts, evidence, copied)
+        if session:
+            session["status"] = "completed"
+            session["result"] = result
+            _save_session(target, session)
+        return result
+
+
+def _project_init(target: Path, template: Path) -> list[str]:
     copied: list[str] = []
     for relative, source in _template_files(template, INIT_COMPONENTS):
         destination = _safe_destination(target, relative)
@@ -73,13 +170,196 @@ def initialize_project(target: Path, template: Path) -> dict[str, Any]:
             raise ValidationError(f"init path contains a symlink: {relative}")
         if destination.exists() or destination.is_symlink():
             continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
-        copied.append(relative)
-    store = WorkspaceStore(target)
-    store.initialize()
+        if _copy_if_absent(source, destination):
+            copied.append(relative)
     _write_manifest(target, template)
-    return {"status": "initialized", "root": str(target), "copied": copied}
+    return copied
+
+
+def _finish_init(target: Path, facts: dict[str, str], evidence: dict[str, list[dict[str, Any]]], copied: list[str]) -> dict[str, Any]:
+    agents = target / "AGENTS.md"
+    if _has_symlink_component(target, agents):
+        raise ValidationError("init path contains a symlink: AGENTS.md")
+    status = "initialized"
+    if agents.exists():
+        status = "preserved_existing"
+    else:
+        body = _render_agents(facts, evidence).encode("utf-8")
+        try:
+            descriptor = os.open(agents, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            status = "preserved_existing"
+        else:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+    warnings = _gitignore_warnings(target)
+
+    return {"status": status, "root": str(target), "copied": copied, "evidence": evidence, "warnings": warnings}
+
+
+def _gitignore_warnings(target: Path) -> list[str]:
+    gitignore = target / ".gitignore"
+    if gitignore.is_file() and ".myloop/private" not in gitignore.read_text(encoding="utf-8", errors="replace"):
+        return ["preserved .gitignore does not exclude .myloop/private; add it manually"]
+    return []
+
+
+def _research(target: Path) -> tuple[dict[str, str], dict[str, list[dict[str, Any]]]]:
+    facts: dict[str, str] = {}
+    evidence: dict[str, list[dict[str, Any]]] = {}
+    conflicts: set[str] = set()
+    excluded = {".git", ".myloop", ".agents", ".codex", "node_modules", "vendor", "build", "dist", "__pycache__"}
+    documents = 0
+    total = 0
+    candidates: list[Path] = []
+    for path in sorted(target.rglob("*")):
+        if any(part in excluded for part in path.relative_to(target).parts) or path.is_symlink() or not path.is_file():
+            continue
+        relative = path.relative_to(target)
+        if len(relative.parts) > 3 or (path.suffix.lower() not in {".md", ".txt", ".toml", ".json", ".yaml", ".yml"} and path.name not in {"README", "README.md", "package.json", "pyproject.toml"}):
+            continue
+        candidates.append(path)
+    for path in candidates[:64]:
+        try:
+            data = path.read_bytes()[:262144]
+        except OSError:
+            continue
+        total += len(data)
+        if total > 2 * 1024 * 1024:
+            break
+        text = data.decode("utf-8", errors="replace")
+        section_key: str | None = None
+        for line_no, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            heading = _MARKDOWN_HEADING.fullmatch(stripped)
+            if heading:
+                section_key = _SECTION_FACTS.get(
+                    heading.group(1).strip().casefold()
+                )
+                continue
+            line_candidates: list[tuple[str, str]] = []
+            for key, pattern in _FACT_PATTERNS.items():
+                match = pattern.match(line.strip(" #-*\t"))
+                if match and _valid_answer(key, match.group(1)):
+                    line_candidates.append((key, match.group(1).strip()))
+            if section_key and stripped and not line_candidates:
+                value = _MARKDOWN_LIST_PREFIX.sub("", stripped).strip()
+                if re.fullmatch(r"`[^`\r\n]+`", value):
+                    value = value[1:-1].strip()
+                if _valid_answer(section_key, value):
+                    line_candidates.append((section_key, value))
+            if section_key and stripped:
+                section_key = None
+            for key, value in line_candidates:
+                if key not in conflicts:
+                    item = {"source": path.relative_to(target).as_posix(), "line": line_no, "sha256": file_digest(path)}
+                    if key in facts and facts[key] != value:
+                        facts.pop(key)
+                        evidence.setdefault(key, []).append(item)
+                        conflicts.add(key)
+                    elif key not in facts:
+                        facts[key] = value
+                        evidence[key] = [item]
+        documents += 1
+    return facts, evidence
+
+
+def _read_answers(path: Path) -> dict[str, str]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValidationError(f"cannot load answers: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValidationError("answers must be a JSON object")
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        if key not in _FACTS or not isinstance(value, str) or not _valid_answer(key, value):
+            raise ValidationError(f"invalid answer for {key}")
+        result[key] = value.strip()
+    return result
+
+
+def _valid_answer(key: str, value: str) -> bool:
+    return bool(value.strip()) and len(value) <= 4096 and not any(ord(char) < 32 and char not in "\t\n" for char in value) and (key != "commands" or "\n" not in value)
+
+
+def _merge_answers(current: dict[str, str], supplied: dict[str, str]) -> None:
+    current.update(supplied)
+
+
+def _session_path(target: Path, session_id: str) -> Path:
+    if not re.fullmatch(r"init-[0-9a-f]{32}", session_id):
+        raise ValidationError("invalid init session id")
+    return target / INIT_SESSION_DIR / f"{session_id}.json"
+
+
+def _load_session(target: Path, session_id: str | None) -> dict[str, Any]:
+    if session_id is None:
+        raise ValidationError("missing init session id")
+    return WorkspaceStore.read_json(_session_path(target, session_id))
+
+
+def _load_pending_session(target: Path) -> dict[str, Any] | None:
+    directory = target / INIT_SESSION_DIR
+    if not directory.is_dir():
+        return None
+    for path in sorted(directory.glob("init-*.json")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        session = WorkspaceStore.read_json(path)
+        if session.get("status") in {"needs_input", "researching"}:
+            return session
+    return None
+
+
+def _save_session(target: Path, session: dict[str, Any]) -> None:
+    path = _session_path(target, session["session_id"])
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.chmod(0o700)
+    WorkspaceStore(target).atomic_write_json(path, session, mode=0o600)
+
+
+def _needs_input(target: Path, session_id: str, missing: list[str]) -> dict[str, Any]:
+    questions = [{"category": key, "question": f"Provide the project {key}."} for key in missing]
+    return {"status": "needs_input", "root": str(target), "session_id": session_id, "missing": missing, "questions": questions, "warnings": _gitignore_warnings(target)}
+
+
+def _prompt_answers(missing: list[str]) -> dict[str, str] | None:
+    # Kept deliberately small: non-interactive callers receive structured gaps.
+    try:
+        answers: dict[str, str] = {}
+        for key in missing:
+            value = input(f"{key} (:cancel to cancel): ").strip()
+            if value == ":cancel":
+                return None
+            if not _valid_answer(key, value):
+                raise ValidationError(f"invalid answer for {key}")
+            answers[key] = value
+    except (EOFError, KeyboardInterrupt):
+        return None
+    return answers
+
+
+def _render_agents(facts: dict[str, str], evidence: dict[str, list[dict[str, Any]]]) -> str:
+    labels = lambda key: ", ".join(f"{item['source']}:{item['line']}" for item in evidence[key])
+    return "\n".join((
+        "# AGENTS.md", "", f"## Purpose\n\n{facts['purpose']}", f"## Intended outcomes\n\n{facts['outcomes']}", f"## Working constraints\n\n{facts['constraints']}", f"## Operational commands\n\n{facts['commands']}", "## Evidence", "", *(f"- {key}: {labels(key)}" for key in _FACTS), "",
+    ))
+
+
+def _copy_if_absent(source: Path, destination: Path) -> bool:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "wb") as handle, source.open("rb") as input_file:
+        shutil.copyfileobj(input_file, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    return True
 
 
 def upgrade_project(

@@ -7,18 +7,49 @@ tool, custom agent, skill, sandbox와 hook을 실행하고, 이 패키지는 그
 workflow 상태, 고정된 기준, artifact, 격리 envelope, gate와 감사 이벤트를
 결정적으로 관리한다.
 
+이 저장소는 하네스 구현 소스이고, 기본 제품 배포 대상은 **macOS Codex
+데스크톱 앱의 사용자 전역 환경**이다. 설치된 `myloop@myloop` Plugin의
+Root Skill과 MCP server가 제품 진입점이며, 특정 저장소의 `.codex`,
+`.agents`, `.myloop` 파일은 선택된 작업 저장소에 대한 실행 투영이다.
+프로젝트 투영만 존재하고 Codex Plugin이 발견되지 않는 상태는 배포 완료로
+보지 않는다.
+
 초기 구현은 단일 로컬 Python 프로세스와 파일 저장소를 사용한다. Web UI,
 REST API, DB, queue, 자체 model runtime은 만들지 않는다. Role tier resolver는
 Codex가 지원하는 model/reasoning override를 선택할 뿐 모델을 직접 실행하지
 않는다.
 
+## 배포 계층
+
+```text
+macOS Codex Desktop 사용자 전역
+└── myloop@myloop Plugin
+    ├── skills/myloop/SKILL.md
+    ├── .mcp.json -> mcp_server.py
+    └── payload/{src,scripts,.codex,.agents,.myloop,...}
+                |
+                | $myloop / Plugin MCP tools
+                v
+선택된 작업 저장소
+├── .codex/{config.toml,hooks.json,agents/...}
+├── .agents/skills/myloop-*
+└── .myloop/{workflows,policies,schemas,state,artifacts,...}
+```
+
+전역 계층은 어느 저장소에서든 MyLoop를 발견하고 시작하게 한다. 작업
+저장소 계층은 해당 저장소에서만 적용되는 Agent, Hook, Policy, Skill
+binding과 실행 상태를 보유한다. 전역 배포는 모든 Codex 작업에 Hook이나
+Custom Agent를 강제하는 것을 의미하지 않는다. Plugin의 Root Skill과
+runtime만 전역이고, 권한·격리 실행 경계는 사용자가 선택한 저장소에
+명시적으로 투영한다.
+
 ## 구성요소
 
 ```text
-Codex main / $myloop
+Codex Desktop main / myloop@myloop Skill
         |
         v
-scripts/myloop -> myloop.cli
+Plugin MCP server -> bundled scripts/myloop -> myloop.cli
         |
         +-- doctor/static validation
         +-- explicit Goal persistence + restrictive budget gate
@@ -85,6 +116,10 @@ change request로 분류한다. retry는 기존 Run을 변경하지 않고 새 r
 
 ## 성공 조건
 
+- Codex 데스크톱이 프로젝트 밖의 새 작업에서 `myloop@myloop` Skill과 MCP
+  tools를 발견한다.
+- 설치된 Plugin MCP server가 manifest와 동일한 bundled runtime 버전을
+  실행한다.
 - 같은 입력과 policy로 같은 digest와 gate 결과를 낸다.
 - main 포함 활성 Agent 20개 hard limit, 기본 목표 10개, depth 2를 지킨다.
 - 두 Reviewer/Tester group이 서로 다른 run, session, group과 private root를

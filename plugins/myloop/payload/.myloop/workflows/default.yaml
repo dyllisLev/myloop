@@ -1,0 +1,127 @@
+{
+  "workflows": {
+    "version": 2,
+    "default_profile": "full-delivery",
+    "profiles": {
+      "concept-design": {
+        "description": "아이디어를 상세화한 개념 설계 산출물에서 종료한다.",
+        "required_inputs": 0,
+        "requested_outputs": ["DesignArtifact"],
+        "stages": [
+          {
+            "id": "concept-design",
+            "role": "designer",
+            "completion": {
+              "kind": "artifact_set",
+              "artifact_types": ["DesignArtifact"]
+            }
+          }
+        ]
+      },
+      "implementation-design": {
+        "description": "구현에 사용할 설계와 검증 계약을 만들고 종료한다.",
+        "required_inputs": 0,
+        "requested_outputs": ["DesignArtifact", "VerificationContract"],
+        "stages": [
+          {
+            "id": "design",
+            "role": "designer",
+            "completion": {
+              "kind": "artifact_set",
+              "artifact_types": ["DesignArtifact", "VerificationContract"]
+            }
+          }
+        ]
+      },
+      "review-existing": {
+        "description": "가져온 기존 산출물을 독립 검토하고 종료한다.",
+        "required_inputs": 1,
+        "requested_outputs": ["GateEvaluation"],
+        "stages": [
+          {
+            "id": "review",
+            "role": "reviewer",
+            "required_criteria": ["review"],
+            "completion": {"kind": "gate", "gate": "review"}
+          }
+        ]
+      },
+      "development-only": {
+        "description": "가져온 승인 설계를 구현하고 구현 산출물에서 종료한다.",
+        "required_inputs": 1,
+        "requested_outputs": ["ImplementationManifest"],
+        "stages": [
+          {
+            "id": "development",
+            "role": "developer",
+            "completion": {
+              "kind": "artifact_set",
+              "artifact_types": ["ImplementationManifest"]
+            }
+          }
+        ]
+      },
+      "test-only": {
+        "description": "가져온 구현 대상을 독립 테스트하고 종료한다.",
+        "required_inputs": 1,
+        "requested_outputs": ["GateEvaluation"],
+        "stages": [
+          {
+            "id": "test",
+            "role": "tester",
+            "required_criteria": ["test"],
+            "completion": {"kind": "gate", "gate": "test"}
+          }
+        ]
+      },
+      "full-delivery": {
+        "description": "설계, 독립 리뷰, 개발, 독립 테스트를 거쳐 전달한다.",
+        "required_inputs": 0,
+        "requested_outputs": [
+          "DesignArtifact",
+          "VerificationContract",
+          "GateEvaluation",
+          "ImplementationManifest"
+        ],
+        "stages": [
+          {
+            "id": "design",
+            "role": "designer",
+            "completion": {
+              "kind": "artifact_set",
+              "artifact_types": ["DesignArtifact", "VerificationContract"]
+            }
+          },
+          {
+            "id": "review",
+            "role": "reviewer",
+            "required_criteria": ["review"],
+            "completion": {"kind": "gate", "gate": "review"}
+          },
+          {
+            "id": "development",
+            "role": "developer",
+            "required_criteria": ["test"],
+            "completion": {
+              "kind": "artifact_set",
+              "artifact_types": ["ImplementationManifest"]
+            }
+          },
+          {
+            "id": "test",
+            "role": "tester",
+            "required_criteria": ["test"],
+            "completion": {"kind": "gate", "gate": "test"}
+          }
+        ]
+      }
+    },
+    "rework_routing": {
+      "design_defect": "design",
+      "implementation_defect": "development",
+      "test_environment_failure": "retry_test_environment",
+      "capability_blocked": "pause",
+      "scope_change": "change_request"
+    }
+  }
+}

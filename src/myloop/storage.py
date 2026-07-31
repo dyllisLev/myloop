@@ -46,6 +46,9 @@ class WorkspaceStore:
         "private",
         "private/goals",
         "locks",
+        "blobs/sha256",
+        "private/storage-migrations",
+        "private/operations",
     )
 
     def __init__(self, root: Path) -> None:
@@ -259,7 +262,146 @@ class WorkspaceStore:
     def load_artifact(
         self, task_id: str, artifact_id: str, version: int = 1
     ) -> dict[str, Any]:
-        return self.read_json(self.artifact_path(task_id, artifact_id, version))
+        envelope = self.read_json(self.artifact_path(task_id, artifact_id, version))
+        reference = envelope.get("storage_ref")
+        if isinstance(reference, dict) and "content" not in envelope:
+            raw = self.get_blob(reference["blob_digest"])
+            envelope["content"] = json.loads(raw)
+        return envelope
+
+    def blob_path(self, digest: str) -> Path:
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValidationError("invalid blob digest")
+        value = digest.removeprefix("sha256:")
+        return self._ensure_within(self.control / "blobs" / "sha256" / value[:2] / value[2:])
+
+    def put_blob_if_absent(self, value: bytes) -> dict[str, Any]:
+        digest = "sha256:" + __import__("hashlib").sha256(value).hexdigest()
+        path = self.blob_path(digest)
+        with self.lock(f"blob-{digest[-32:]}"):
+            if path.exists():
+                if path.read_bytes() != value:
+                    raise ConflictError("blob digest collision")
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                descriptor, temporary = tempfile.mkstemp(prefix=".blob.", dir=path.parent)
+                temporary_path = Path(temporary)
+                try:
+                    with os.fdopen(descriptor, "wb") as handle:
+                        handle.write(value); handle.flush(); os.fsync(handle.fileno())
+                    os.replace(temporary_path, path)
+                finally:
+                    if temporary_path.exists(): temporary_path.unlink()
+        return {"blob_digest": digest, "size": len(value)}
+
+    def get_blob(self, digest: str) -> bytes:
+        path = self.blob_path(digest)
+        try:
+            value = path.read_bytes()
+        except FileNotFoundError as exc:
+            raise NotFoundError("blob not found") from exc
+        if "sha256:" + __import__("hashlib").sha256(value).hexdigest() != digest:
+            raise ValidationError("blob digest mismatch")
+        return value
+
+    def migrate_artifact_storage(self, task_id: str, *, apply: bool = False, compact: bool = False, operation_id: str | None = None) -> list[dict[str, Any]]:
+        """Create reversible CAS sidecars; compact never changes content identity."""
+        results = []
+        planned: list[tuple[Path, dict[str, Any], bytes, dict[str, Any]]] = []
+        backups: list[dict[str, Any]] = []
+        for path in sorted((self.control / "artifacts" / task_id).glob("*/*.json")):
+            envelope = self.load_artifact(task_id, path.parent.name, int(path.stem))
+            raw = canonical_json_bytes(envelope["content"])
+            digest = "sha256:" + __import__("hashlib").sha256(raw).hexdigest()
+            reference = {"blob_digest": digest, "size": len(raw), "encoding": "jcs-json", "media_type": "application/json", "source_bytes_digest": None}
+            results.append({"artifact_id": envelope["artifact"]["artifact_id"], "reference": reference, "changed": apply})
+            planned.append((path, envelope, raw, reference))
+        if apply:
+            phase = "COMPACTED" if compact else "DUAL_WRITTEN"
+            input_digest = content_digest({
+                "task_id": task_id,
+                "phase": phase,
+                "artifacts": [
+                    {"artifact_id": item["artifact_id"], "blob_digest": item["reference"]["blob_digest"]}
+                    for item in results
+                ],
+            })
+            record_id = operation_id or f"migration-{phase.lower()}-{input_digest[-16:]}"
+            record_path = self.control / "private/storage-migrations" / f"{record_id}.json"
+            if record_path.exists():
+                existing = self.read_json(record_path)
+                if existing.get("task_id") == task_id and existing.get("phase") == phase and existing.get("input_digest") == input_digest:
+                    return results
+                raise ConflictError("migration operation identity already has different input")
+            for path, envelope, raw, reference in planned:
+                self.put_blob_if_absent(raw)
+                original_bytes = path.read_bytes()
+                original_blob = self.put_blob_if_absent(original_bytes)
+                updated = dict(envelope); updated["storage_ref"] = reference
+                if compact: updated.pop("content", None)
+                self.atomic_write_json(path, updated)
+                backups.append({"path": str(path.relative_to(self.root)), "artifact_id": envelope["artifact"]["artifact_id"], "version": envelope["artifact"]["version"], "content_digest": envelope["artifact"]["content_digest"], "original_envelope_digest": "sha256:" + __import__("hashlib").sha256(original_bytes).hexdigest(), "original_envelope_ref": original_blob, "storage_ref": reference})
+            record = {"operation_id": record_id, "operation": "artifact-storage-migration", "task_id": task_id, "phase": phase, "compact": compact, "input_digest": input_digest, "artifacts": results, "backups": backups, "created_at": utc_now()}
+            self.exclusive_write_json(self.control / "private/storage-migrations" / f"{record['operation_id']}.json", record)
+            self.append_audit({"event_type": "artifact.storage_migrated", "task_id": task_id, "operation_id": record["operation_id"], "phase": record["phase"]})
+        return results
+
+    def hydrate_artifact_storage(self, task_id: str) -> list[str]:
+        restored = []
+        for path in sorted((self.control / "artifacts" / task_id).glob("*/*.json")):
+            envelope = self.read_json(path)
+            if "content" not in envelope and isinstance(envelope.get("storage_ref"), dict):
+                envelope["content"] = json.loads(self.get_blob(envelope["storage_ref"]["blob_digest"]))
+                self.atomic_write_json(path, envelope); restored.append(str(path))
+        return restored
+
+    def rollback_artifact_storage(self, operation_id: str) -> list[str]:
+        record = self.read_json(self.control / "private/storage-migrations" / f"{safe_component(operation_id, 'operation id')}.json")
+        restored: list[str] = []
+        for backup in record["backups"]:
+            path = self._ensure_within(self.root / backup["path"])
+            original = self.get_blob(backup["original_envelope_ref"]["blob_digest"])
+            if "sha256:" + __import__("hashlib").sha256(original).hexdigest() != backup["original_envelope_digest"]:
+                raise ValidationError("migration backup digest mismatch")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            descriptor, temporary = tempfile.mkstemp(prefix=".restore.", dir=path.parent)
+            temporary_path = Path(temporary)
+            try:
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(original); handle.flush(); os.fsync(handle.fileno())
+                os.replace(temporary_path, path)
+            finally:
+                if temporary_path.exists(): temporary_path.unlink()
+            restored.append(str(path))
+        record["rollback"] = {"phase": "ROLLED_BACK", "at": utc_now(), "restored": restored}
+        self.atomic_write_json(self.control / "private/storage-migrations" / f"{operation_id}.json", record)
+        self.append_audit({"event_type": "artifact.storage_rolled_back", "task_id": record["task_id"], "operation_id": operation_id})
+        return restored
+
+    def operation_path(self, operation_id: str) -> Path:
+        safe_component(operation_id, "operation id")
+        return self._ensure_within(self.control / "private/operations" / f"{operation_id}.json")
+
+    def begin_operation(self, *, operation_id: str, task_id: str, kind: str, idempotency_key: str, input_digest: str) -> dict[str, Any]:
+        """Durably reserve a task-scoped mutation; duplicate input reuses it."""
+        with self.lock(f"task-{task_id}"):
+            for path in (self.control / "private/operations").glob("*.json"):
+                record = self.read_json(path)
+                if record.get("task_id") == task_id and record.get("idempotency_key") == idempotency_key:
+                    if record.get("input_digest") != input_digest:
+                        raise ConflictError("IDEMPOTENCY_CONFLICT")
+                    return record
+            record = {"operation_id": operation_id, "task_id": task_id, "kind": kind, "idempotency_key": idempotency_key, "input_digest": input_digest, "status": "PREPARED", "receipts": [], "created_at": utc_now()}
+            self.exclusive_write_json(self.operation_path(operation_id), record)
+            return record
+
+    def commit_operation(self, operation_id: str, result_refs: list[str]) -> dict[str, Any]:
+        record = self.read_json(self.operation_path(operation_id))
+        if record["status"] == "COMMITTED":
+            return record
+        record.update({"status": "COMMITTED", "result_refs": result_refs, "committed_at": utc_now()})
+        self.atomic_write_json(self.operation_path(operation_id), record)
+        return record
 
     def run_path(self, run_id: str) -> Path:
         safe_component(run_id, "run id")

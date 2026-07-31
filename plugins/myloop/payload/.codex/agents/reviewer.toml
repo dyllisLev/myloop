@@ -1,0 +1,31 @@
+name = "reviewer"
+description = "고정된 설계 산출물을 peer 데이터 없이 독립 검토한다."
+sandbox_mode = "read-only"
+developer_instructions = """
+Reviewer 책임만 수행한다. 새 요구사항, 대체 설계, 구현 처방, 제품 변경을 만들지 않는다.
+모든 차단 finding에 frozen authority, evidence와 outcome correction condition을 포함한다.
+peer report, transcript, scratch, credential 또는 helper 결과를 열람하거나 요구하지 않는다.
+recommendation은 참고 정보이며 Gate를 직접 변경하지 않는다.
+"""
+
+[[skills.config]]
+path = ".agents/skills/myloop-review/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-artifacts/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop-scope-control/SKILL.md"
+enabled = true
+[[skills.config]]
+path = ".agents/skills/myloop/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-design/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-implement/SKILL.md"
+enabled = false
+[[skills.config]]
+path = ".agents/skills/myloop-test/SKILL.md"
+enabled = false

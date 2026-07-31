@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 from myloop.cli import main
 from myloop.storage import WorkspaceStore
@@ -89,30 +90,127 @@ class CliTests(unittest.TestCase):
         self.assertEqual(listed["current_goal_id"], "goal-cli")
         self.assertEqual(len(listed["goals"]), 1)
 
-    def test_init_merges_missing_harness_files_without_overwriting(self) -> None:
+    def test_init_preserves_existing_agents_without_initializing_state(self) -> None:
         existing = self.repo.root / "AGENTS.md"
         existing.write_text("existing instructions\n", encoding="utf-8")
         code, initialized = self.invoke(
             "init", "--template", str(PROJECT_ROOT)
         )
         self.assertEqual(code, 0)
+        self.assertEqual(initialized["status"], "preserved_existing")
         self.assertEqual(existing.read_text(encoding="utf-8"), "existing instructions\n")
-        self.assertTrue((self.repo.root / ".codex/agents/reviewer.toml").is_file())
-        self.assertTrue((self.repo.root / "src/myloop/cli.py").is_file())
-        self.assertTrue((self.repo.root / "scripts/myloop-hook").is_file())
-        self.assertTrue(
-            (
-                self.repo.root
-                / "ai-development-harness-master-prompt-ko.md"
-            ).is_file()
+        self.assertEqual(initialized["copied"], [])
+        self.assertFalse(
+            (self.repo.root / ".myloop/private/install-manifest.json").exists()
         )
-        self.assertTrue(
-            (
-                self.repo.root
-                / ".myloop/private/install-manifest.json"
-            ).is_file()
+        self.assertFalse(
+            (self.repo.root / ".myloop/private/init-sessions").exists()
         )
-        self.assertGreater(len(initialized["copied"]), 0)
+        self.assertFalse((self.repo.root / "src").exists())
+
+    def test_init_accepts_markdown_readme_section_evidence(self) -> None:
+        (self.repo.root / "README.md").write_text(
+            """# Example
+
+## Purpose
+
+Exercise a deterministic project initializer.
+
+## Intended outcomes
+
+- Create one evidence-linked AGENTS.md.
+
+## Constraints
+
+- Never execute discovered commands.
+
+## Commands
+
+- `python3 -m unittest`
+""",
+            encoding="utf-8",
+        )
+
+        code, initialized = self.invoke(
+            "init", "--template", str(PROJECT_ROOT)
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(initialized["status"], "initialized")
+        self.assertEqual(
+            {
+                key: [(item["source"], item["line"]) for item in items]
+                for key, items in initialized["evidence"].items()
+            },
+            {
+                "purpose": [("README.md", 5)],
+                "outcomes": [("README.md", 9)],
+                "constraints": [("README.md", 13)],
+                "commands": [("README.md", 17)],
+            },
+        )
+
+    def test_init_json_resumes_only_after_answers(self) -> None:
+        code, pending = self.invoke("init", "--template", str(PROJECT_ROOT))
+        self.assertEqual(code, 2)
+        self.assertEqual(pending["status"], "needs_input")
+        self.assertFalse((self.repo.root / "AGENTS.md").exists())
+        answers = self.repo.root / "answers.json"
+        answers.write_text(
+            json.dumps({
+                "purpose": "exercise the harness",
+                "outcomes": "one reliable command",
+                "constraints": "no network",
+                "commands": "python -m unittest",
+            }),
+            encoding="utf-8",
+        )
+        code, completed = self.invoke(
+            "init", "--template", str(PROJECT_ROOT), "--resume",
+            pending["session_id"], "--answers", str(answers),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(completed["status"], "initialized")
+        self.assertIn("exercise the harness", (self.repo.root / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_init_cancel_keeps_project_state_without_agents(self) -> None:
+        code, pending = self.invoke("init", "--template", str(PROJECT_ROOT))
+        self.assertEqual(code, 2)
+        code, cancelled = self.invoke("init", "--resume", pending["session_id"], "--cancel")
+        self.assertEqual(code, 130)
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertTrue((self.repo.root / ".myloop").is_dir())
+        self.assertFalse((self.repo.root / "AGENTS.md").exists())
+
+    def test_init_interactive_cancel_token_is_terminal(self) -> None:
+        code, pending = self.invoke("init", "--template", str(PROJECT_ROOT))
+        self.assertEqual(code, 2)
+
+        output = io.StringIO()
+        with (
+            patch("myloop.cli.sys.stdin.isatty", return_value=True),
+            patch("builtins.input", return_value=":cancel"),
+            redirect_stdout(output),
+        ):
+            code = main([
+                "--root", str(self.repo.root),
+                "init", "--template", str(PROJECT_ROOT),
+                "--resume", pending["session_id"],
+            ])
+
+        self.assertEqual(code, 130)
+        session = WorkspaceStore.read_json(
+            self.repo.root
+            / ".myloop/private/init-sessions"
+            / f"{pending['session_id']}.json"
+        )
+        self.assertEqual(session["status"], "cancelled")
+        self.assertFalse((self.repo.root / "AGENTS.md").exists())
+        code, rejected = self.invoke(
+            "init", "--resume", pending["session_id"]
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(rejected["error"], "validation_error")
 
     def test_upgrade_cli_plans_before_forced_legacy_replacement(self) -> None:
         workflow = self.repo.root / ".myloop/workflows/default.yaml"

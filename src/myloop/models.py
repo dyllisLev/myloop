@@ -123,6 +123,12 @@ class AgentRun:
     model_tier: int = 0
     model_selection_source: str | None = None
     model_escalation_reason: str | None = None
+    task_config_bundle_digest: str | None = None
+    workflow_profile_digest: str | None = None
+    policy_digest: str | None = None
+    stage_id: str | None = None
+    canonical: bool = True
+    launch_claim: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
