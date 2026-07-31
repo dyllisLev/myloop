@@ -800,6 +800,8 @@ Skill을 Agent마다 복사 설치하지 않는다.
 
 - OP Root Skill은 `myloop@myloop` Plugin에 한 번 설치한다.
 - project skill은 `.agents/skills/`에 한 번 설치한다.
+- Developer 필수 `ponytail`은 Plugin payload에 포함하고 workspace 초기화와
+  upgrade에서 project skill로 투영한다. 별도 user-global 설치를 요구하지 않는다.
 - user 또는 plugin skill은 Codex가 발견한 원본을 재사용한다.
 - Custom Agent는 Role과 Task Domain에 따라 허용된 Skill만 binding한다.
 - 하위 Worker는 자신을 호출한 Lead의 resolved Skill 범위를 넘을 수 없다.

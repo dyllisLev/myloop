@@ -72,6 +72,7 @@ REQUIRED_SKILLS = (
     "myloop-test",
     "myloop-artifacts",
     "myloop-scope-control",
+    "ponytail",
 )
 
 

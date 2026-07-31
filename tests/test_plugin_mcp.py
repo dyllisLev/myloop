@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ PLUGIN_ROOT = ROOT / "plugins" / "myloop"
 
 
 class McpSession:
-    def __init__(self) -> None:
+    def __init__(self, *, env: dict[str, str] | None = None) -> None:
         self.process = subprocess.Popen(
             [sys.executable, "mcp_server.py"],
             cwd=PLUGIN_ROOT,
@@ -22,6 +23,7 @@ class McpSession:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            env=env,
         )
         self._request_id = 0
 
@@ -127,62 +129,73 @@ class PluginMcpTests(unittest.TestCase):
 
     def test_initializes_and_validates_from_bundled_payload(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            target = Path(temporary) / "target"
-            pending_response = self.session.request(
-                "tools/call",
-                {
-                    "name": "myloop_initialize",
-                    "arguments": {"root": str(target)},
-                },
+            root = Path(temporary)
+            target = root / "target"
+            clean_home = root / "home"
+            clean_home.mkdir()
+            session = McpSession(
+                env={**os.environ, "HOME": str(clean_home)}
             )
-            pending = pending_response["result"]["structuredContent"]["result"]
-            completed_response = self.session.request(
-                "tools/call",
-                {
-                    "name": "myloop_initialize",
-                    "arguments": {
-                        "root": str(target),
-                        "session_id": pending["session_id"],
-                        "answers": {
-                            "purpose": "exercise the bundled harness",
-                            "outcomes": "one validated workspace",
-                            "constraints": "offline",
-                            "commands": "python -m unittest",
+            try:
+                pending_response = session.request(
+                    "tools/call",
+                    {
+                        "name": "myloop_initialize",
+                        "arguments": {"root": str(target)},
+                    },
+                )
+                pending = pending_response["result"]["structuredContent"][
+                    "result"
+                ]
+                completed_response = session.request(
+                    "tools/call",
+                    {
+                        "name": "myloop_initialize",
+                        "arguments": {
+                            "root": str(target),
+                            "session_id": pending["session_id"],
+                            "answers": {
+                                "purpose": "exercise the bundled harness",
+                                "outcomes": "one validated workspace",
+                                "constraints": "offline",
+                                "commands": "python -m unittest",
+                            },
                         },
                     },
-                },
-            )
-            validation_response = self.session.request(
-                "tools/call",
-                {
-                    "name": "myloop_validate",
-                    "arguments": {"root": str(target), "mode": "static"},
-                },
-            )
-            goal_response = self.session.request(
-                "tools/call",
-                {
-                    "name": "myloop_goal",
-                    "arguments": {
-                        "root": str(target),
-                        "action": "create",
-                        "goal_id": "goal-visible",
-                        "objective": "exercise the visible Goal workflow",
-                        "token_budget": 1000,
+                )
+                validation_response = session.request(
+                    "tools/call",
+                    {
+                        "name": "myloop_validate",
+                        "arguments": {"root": str(target), "mode": "static"},
                     },
-                },
-            )
-            goal_status_response = self.session.request(
-                "tools/call",
-                {
-                    "name": "myloop_goal",
-                    "arguments": {
-                        "root": str(target),
-                        "action": "status",
-                        "goal_id": "goal-visible",
+                )
+                goal_response = session.request(
+                    "tools/call",
+                    {
+                        "name": "myloop_goal",
+                        "arguments": {
+                            "root": str(target),
+                            "action": "create",
+                            "goal_id": "goal-visible",
+                            "objective": "exercise the visible Goal workflow",
+                            "token_budget": 1000,
+                        },
                     },
-                },
-            )
+                )
+                goal_status_response = session.request(
+                    "tools/call",
+                    {
+                        "name": "myloop_goal",
+                        "arguments": {
+                            "root": str(target),
+                            "action": "status",
+                            "goal_id": "goal-visible",
+                        },
+                    },
+                )
+            finally:
+                session.close()
 
             completed = completed_response["result"]["structuredContent"]
             validation = validation_response["result"]["structuredContent"]
@@ -191,6 +204,9 @@ class PluginMcpTests(unittest.TestCase):
             self.assertEqual("needs_input", pending["status"])
             self.assertEqual("initialized", completed["result"]["status"])
             self.assertTrue((target / "AGENTS.md").is_file())
+            self.assertTrue(
+                (target / ".agents/skills/ponytail/SKILL.md").is_file()
+            )
             self.assertEqual("ok", validation["result"]["overall_status"])
             self.assertEqual(0, goal["exitCode"])
             self.assertEqual("goal-visible", goal["result"]["goal_id"])

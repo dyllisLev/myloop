@@ -27,6 +27,7 @@ class SkillAndVerticalSliceTests(unittest.TestCase):
             "myloop-test",
             "myloop-artifacts",
             "myloop-scope-control",
+            "ponytail",
         ):
             self.assertTrue((PROJECT_ROOT / ".agents/skills" / name / "SKILL.md").is_file())
             self.assertFalse((PROJECT_ROOT / ".codex/agents" / name).exists())
@@ -45,6 +46,15 @@ class SkillAndVerticalSliceTests(unittest.TestCase):
         )
         names = {item["exact_name"] for item in resolved["selected_skills"]}
         self.assertIn("ponytail", names)
+        ponytail = next(
+            item for item in resolved["selected_skills"]
+            if item["exact_name"] == "ponytail"
+        )
+        self.assertEqual("project", ponytail["source_scope"])
+        self.assertEqual(
+            PROJECT_ROOT / ".agents/skills/ponytail",
+            Path(ponytail["source_path"]),
+        )
         primary = names & {"astryx", "design-taste-frontend", "gpt-taste", "image-to-code"}
         self.assertEqual(len(primary), 1)
 

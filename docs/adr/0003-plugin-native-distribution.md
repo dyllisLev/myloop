@@ -21,7 +21,8 @@ Plugin MCP 설정의 relative `cwd`는 설치된 Plugin root를 기준으로
 - 운영 설치 단위는 `myloop@myloop` Plugin 하나다.
 - Plugin은 OP Skill, 사용자용 Init/Goal Skill, 모든 MyLoop 역할 Skill,
   `.mcp.json`, dependency-free Python stdio MCP bridge, Harness runtime과
-  workspace template을 함께 포함한다.
+  workspace template을 함께 포함한다. Developer 필수 `ponytail`은
+  workspace template의 project Skill로 함께 배포한다.
 - Plugin MCP server는 focused init, upgrade, validation tools와 전체 Harness
   command vocabulary를 위한 advanced tool을 제공한다.
 - 기존 Python CLI는 Plugin MCP server, project Hook, 개발·테스트가 공유하는
