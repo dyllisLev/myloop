@@ -1,6 +1,6 @@
 # MyLoop 역할별 Skill 조합 보고서
 
-조사일: 2026-07-28
+조사일: 2026-07-31
 
 ## 선택 기준
 
@@ -29,7 +29,7 @@
 
 | Capability | Skill | 조사 시 설치 수 | 선택 이유 |
 | --- | --- | ---: | --- |
-| 최소 구현 | 기존 `ponytail` | 기설치 | 요구사항을 충족하는 가장 작은 변경을 우선한다. |
+| 최소 구현 | 번들 [`ponytail`](https://github.com/DietrichGebert/ponytail) | project scope | MIT 원본과 LICENSE를 Plugin에 포함하여 가장 작은 변경을 우선한다. |
 | React/Next 성능 | [`vercel-react-best-practices`](https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices) | 약 584.6K | UI 미학이 아니라 React/Next 성능 규칙을 담당한다. |
 | TypeScript | [`typescript-best-practices`](https://skills.sh/0xbigboss/claude-code/typescript-best-practices) | 약 3K | 언어 수준 타입·오류 처리 규칙을 담당한다. |
 | FastAPI | [`fastapi-python`](https://skills.sh/mindrally/skills/fastapi-python) | 약 11.6K | Python 전체가 아니라 FastAPI 작업에서만 사용한다. |

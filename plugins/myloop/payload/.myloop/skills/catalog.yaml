@@ -206,8 +206,8 @@
     {
       "logical_capability": "minimal-implementation",
       "exact_name": "ponytail",
-      "source_scope": "user",
-      "source_path": "~/.codex/skills/ponytail",
+      "source_scope": "project",
+      "source_path": ".agents/skills/ponytail",
       "version": "1",
       "content_digest": "sha256:d11df477b1a4e807155a7e578b135a4d9c52beef06eb3a44322940c331a06942",
       "allowed_roles": ["developer", "implementation_worker"]

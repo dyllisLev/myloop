@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "myloop-harness"
-version = "0.1.2"
+version = "0.1.3"
 description = "Codex-native role-isolated development loop harness"
 requires-python = ">=3.11"
 dependencies = []

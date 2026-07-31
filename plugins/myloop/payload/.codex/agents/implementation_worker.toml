@@ -17,6 +17,9 @@ enabled = true
 path = ".agents/skills/myloop-scope-control/SKILL.md"
 enabled = true
 [[skills.config]]
+path = ".agents/skills/ponytail/SKILL.md"
+enabled = true
+[[skills.config]]
 path = ".agents/skills/myloop/SKILL.md"
 enabled = false
 [[skills.config]]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import tomllib
 
 from myloop.doctor import static_checks
 from tests.helpers import PROJECT_ROOT
@@ -25,6 +26,24 @@ class DoctorConfigTests(unittest.TestCase):
             contents = path.read_text(encoding="utf-8")
             self.assertNotRegex(contents, r"(?m)^model\s*=")
             self.assertNotRegex(contents, r"(?m)^model_reasoning_effort\s*=")
+
+    def test_developer_roles_enable_bundled_ponytail(self) -> None:
+        for name in ("developer", "implementation_worker"):
+            config = tomllib.loads(
+                (
+                    PROJECT_ROOT / ".codex/agents" / f"{name}.toml"
+                ).read_text(encoding="utf-8")
+            )
+            enabled_paths = {
+                item["path"]
+                for item in config["skills"]["config"]
+                if item["enabled"]
+            }
+            self.assertIn(
+                ".agents/skills/ponytail/SKILL.md",
+                enabled_paths,
+                name,
+            )
 
 
 if __name__ == "__main__":

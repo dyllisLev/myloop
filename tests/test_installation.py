@@ -167,6 +167,32 @@ class InstallationTests(unittest.TestCase):
         )
         self.assertIsNotNone(result["backup_dir"])
 
+    def test_upgrade_adds_bundled_ponytail_to_existing_workspace(self) -> None:
+        initialize_project(self.root, PROJECT_ROOT)
+        shutil.rmtree(self.root / ".agents/skills/ponytail")
+
+        plan = upgrade_project(
+            self.root, PROJECT_ROOT, apply=False, force=False
+        )
+
+        self.assertEqual(plan["status"], "planned")
+        self.assertEqual(
+            {
+                ".agents/skills/ponytail/LICENSE",
+                ".agents/skills/ponytail/SKILL.md",
+            },
+            {entry["path"] for entry in plan["added"]},
+        )
+
+        result = upgrade_project(
+            self.root, PROJECT_ROOT, apply=True, force=False
+        )
+
+        self.assertEqual(result["status"], "upgraded")
+        self.assertTrue(
+            (self.root / ".agents/skills/ponytail/SKILL.md").is_file()
+        )
+
     def test_legacy_conflict_requires_force_and_is_backed_up(self) -> None:
         initialize_project(self.root, PROJECT_ROOT)
         manifest = self.root / MANIFEST_RELATIVE

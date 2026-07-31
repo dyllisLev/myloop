@@ -3,7 +3,8 @@
 MyLoop의 유일한 운영 설치 단위는 저장소 Marketplace의
 `myloop@myloop` Plugin이다. Plugin은 OP Skill, 사용자용 Init/Goal Skill,
 모든 MyLoop 역할 Skill, dependency-free stdio MCP server, Harness runtime과
-workspace template을 한 패키지로 제공한다.
+workspace template을 한 패키지로 제공한다. Developer의 필수 `ponytail`
+Skill도 workspace template에 포함하므로 별도 전역 설치가 필요하지 않다.
 사용자는 구현 저장소를 clone하거나 별도 CLI·Skill symlink를 설치하지
 않는다.
 

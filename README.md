@@ -16,6 +16,7 @@ Agent platform, API server, UI, DB, queue 또는 별도 model runtime service를
 - OP Root Skill
 - MyLoop Init과 MyLoop Goal 사용자 기능 Skill
 - MyLoop Design, Review, Implement, Test, Artifacts, Scope Control 역할 Skill
+- Developer 기본 구현 원칙인 Ponytail Skill
 - stdio MCP server
 - versioned Harness runtime과 workspace template
 
