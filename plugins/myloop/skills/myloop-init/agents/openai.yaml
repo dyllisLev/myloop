@@ -1,0 +1,4 @@
+interface:
+  display_name: "MyLoop Init"
+  short_description: "Initialize, upgrade, and validate a MyLoop workspace"
+  default_prompt: "Use $myloop-init to initialize and validate this workspace."

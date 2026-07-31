@@ -1,9 +1,9 @@
 # Codex Plugin 배포와 명시적 업데이트
 
 MyLoop의 유일한 운영 설치 단위는 저장소 Marketplace의
-`myloop@myloop` Plugin이다. Plugin은 OP Skill과 모든 MyLoop 역할 Skill,
-dependency-free stdio MCP server, Harness runtime과 workspace template을
-한 패키지로 제공한다.
+`myloop@myloop` Plugin이다. Plugin은 OP Skill, 사용자용 Init/Goal Skill,
+모든 MyLoop 역할 Skill, dependency-free stdio MCP server, Harness runtime과
+workspace template을 한 패키지로 제공한다.
 사용자는 구현 저장소를 clone하거나 별도 CLI·Skill symlink를 설치하지
 않는다.
 
@@ -48,6 +48,8 @@ plugins/myloop/
 ├── mcp_server.py
 ├── skills/
 │   ├── myloop/SKILL.md
+│   ├── myloop-init/SKILL.md
+│   ├── myloop-goal/SKILL.md
 │   ├── myloop-design/SKILL.md
 │   ├── myloop-review/SKILL.md
 │   ├── myloop-implement/SKILL.md
@@ -72,6 +74,7 @@ Plugin은 다음 tool surface를 제공한다.
 - `myloop_initialize`: 새 workspace binding과 resumable init
 - `myloop_upgrade`: managed-file upgrade plan/apply
 - `myloop_validate`: static/doctor preflight
+- `myloop_goal`: 명시적인 persistent Goal lifecycle과 usage 관리
 - `myloop_command`: 나머지 Harness command vocabulary
 
 ## Release 계약

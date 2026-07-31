@@ -84,6 +84,7 @@ class PluginMcpTests(unittest.TestCase):
                 "myloop_initialize",
                 "myloop_upgrade",
                 "myloop_validate",
+                "myloop_goal",
                 "myloop_command",
             },
             {tool["name"] for tool in response["result"]["tools"]},
@@ -158,13 +159,61 @@ class PluginMcpTests(unittest.TestCase):
                     "arguments": {"root": str(target), "mode": "static"},
                 },
             )
+            goal_response = self.session.request(
+                "tools/call",
+                {
+                    "name": "myloop_goal",
+                    "arguments": {
+                        "root": str(target),
+                        "action": "create",
+                        "goal_id": "goal-visible",
+                        "objective": "exercise the visible Goal workflow",
+                        "token_budget": 1000,
+                    },
+                },
+            )
+            goal_status_response = self.session.request(
+                "tools/call",
+                {
+                    "name": "myloop_goal",
+                    "arguments": {
+                        "root": str(target),
+                        "action": "status",
+                        "goal_id": "goal-visible",
+                    },
+                },
+            )
 
             completed = completed_response["result"]["structuredContent"]
             validation = validation_response["result"]["structuredContent"]
+            goal = goal_response["result"]["structuredContent"]
+            goal_status = goal_status_response["result"]["structuredContent"]
             self.assertEqual("needs_input", pending["status"])
             self.assertEqual("initialized", completed["result"]["status"])
             self.assertTrue((target / "AGENTS.md").is_file())
             self.assertEqual("ok", validation["result"]["overall_status"])
+            self.assertEqual(0, goal["exitCode"])
+            self.assertEqual("goal-visible", goal["result"]["goal_id"])
+            self.assertEqual("ACTIVE", goal_status["result"]["status"])
+
+    def test_generic_command_routes_goal_to_focused_tool(self) -> None:
+        response = self.session.request(
+            "tools/call",
+            {
+                "name": "myloop_command",
+                "arguments": {
+                    "root": str(ROOT),
+                    "arguments": ["goal", "list"],
+                },
+            },
+        )
+
+        result = response["result"]
+        self.assertTrue(result["isError"])
+        self.assertIn(
+            "myloop_goal",
+            result["structuredContent"]["message"],
+        )
 
 
 if __name__ == "__main__":

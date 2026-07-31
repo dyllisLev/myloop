@@ -57,8 +57,9 @@ plugins/myloop/payload/...
 ```
 
 Plugin version은 Python distribution version과 일치해야 하며 Plugin은 OP
-Skill과 모든 `myloop*` 역할 Skill을 노출해야 한다. 각 Plugin Skill은
-저장소의 canonical `.agents/skills/myloop*` Skill과 동일해야 한다.
+Skill, 사용자 발견용 `myloop-init`/`myloop-goal` Skill, 모든 `myloop*` 역할
+Skill을 노출해야 한다. 각 Plugin Skill은 저장소의 canonical
+`.agents/skills/myloop*` Skill과 동일해야 한다.
 `payload`는 현재 Harness CLI, Hook, Custom Agent, Policy, schema, 역할
 Skill과 workspace template을 self-contained하게 포함해야 한다. Git
 Marketplace snapshot과 설치된 Plugin은 사용자가 다음 공식 Codex 명령으로
@@ -1875,8 +1876,8 @@ myloop audit
 
 CLI는 JSON output 모드를 지원하여 MCP server와 Hook이 안정적으로 사용할
 수 있게 한다. Plugin은 최소 `myloop_initialize`, `myloop_upgrade`,
-`myloop_validate`, `myloop_command` tool을 제공하고 absolute workspace
-root를 명시적으로 받는다.
+`myloop_validate`, `myloop_goal`, `myloop_command` tool을 제공하고 absolute
+workspace root를 명시적으로 받는다.
 
 필수 책임:
 
@@ -2053,9 +2054,9 @@ G8. Goal budget이 소진되면 연결 Task의 새 Run scheduling이 거부된�
 - 운영·문제 해결 문서
 
 README에는 Plugin 설치 명령과 `myloop_initialize`, `myloop_upgrade`,
-`myloop_validate`, `myloop_command`을 통해 init, upgrade, task create,
-task status를 실제로 수행하는 절차를 제공한다. 개발 저장소의 내부 CLI
-검증 명령은 별도로 구분한다.
+`myloop_validate`, `myloop_goal`, `myloop_command`을 통해 init, upgrade,
+Goal 관리, task create, task status를 실제로 수행하는 절차를 제공한다.
+개발 저장소의 내부 CLI 검증 명령은 별도로 구분한다.
 
 Codex에서는 다음과 같이 시작할 수 있어야 한다.
 

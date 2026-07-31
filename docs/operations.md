@@ -11,9 +11,9 @@ codex plugin add myloop@myloop
 ```
 
 구현 저장소 clone, editable tool, `~/.local/bin/myloop`, Root Skill
-심볼릭 링크는 운영 설치의 일부가 아니다. Plugin이 Root Skill과 모든
-MyLoop 역할 Skill, MCP server, Harness runtime과 workspace template을 함께
-제공한다.
+심볼릭 링크는 운영 설치의 일부가 아니다. Plugin이 Root Skill, 사용자용
+Init/Goal Skill, 모든 MyLoop 역할 Skill, MCP server, Harness runtime과
+workspace template을 함께 제공한다.
 
 명시적 업데이트:
 

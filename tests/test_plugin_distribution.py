@@ -44,15 +44,25 @@ class PluginDistributionTests(unittest.TestCase):
 
         self.assertEqual(expected_names, actual_names)
         for name in expected_names:
-            self.assertEqual(
-                (repository_skills / name / "SKILL.md").read_text(
-                    encoding="utf-8"
-                ),
-                (plugin_skills / name / "SKILL.md").read_text(
-                    encoding="utf-8"
-                ),
-                name,
-            )
+            source_root = repository_skills / name
+            bundled_root = plugin_skills / name
+            source_files = {
+                path.relative_to(source_root)
+                for path in source_root.rglob("*")
+                if path.is_file()
+            }
+            bundled_files = {
+                path.relative_to(bundled_root)
+                for path in bundled_root.rglob("*")
+                if path.is_file()
+            }
+            self.assertEqual(source_files, bundled_files, name)
+            for relative in source_files:
+                self.assertEqual(
+                    (source_root / relative).read_bytes(),
+                    (bundled_root / relative).read_bytes(),
+                    f"{name}/{relative}",
+                )
 
     def test_plugin_declares_bundled_mcp_server(self) -> None:
         manifest = json.loads(

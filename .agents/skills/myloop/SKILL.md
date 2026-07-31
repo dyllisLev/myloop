@@ -29,12 +29,13 @@ user-global `myloop` executable, or a separate Skill symlink.
    upgrading. Do not migrate an active Task to a new Workflow plan.
 3. Do not start an Agent while either validation command has a blocker.
    Create a MyLoop Goal only when the user explicitly asks for a persistent
-   Goal. If the native Codex Goal API is available, project the exact same
-   objective and only an explicitly requested token budget into it. Never infer
-   a Goal from an ordinary task request. Use native `get_goal` to inspect it;
-   mark it complete only when the objective is actually achieved and no work
-   remains. Mark it blocked only after the same blocker repeats for three Goal
-   turns, unless the user directly controls the Goal state.
+   Goal. Call `myloop_goal` with `action=create`. If the native Codex Goal API
+   is available, project the exact same objective and only an explicitly
+   requested token budget into it. Never infer a Goal from an ordinary task
+   request. Use `myloop_goal` and native `get_goal` to inspect it; mark it
+   complete only when the objective is actually achieved and no work remains.
+   Mark it blocked only after the same blocker repeats for three Goal turns,
+   unless the user directly controls the Goal state.
 4. Determine the requested output and stopping point. List profiles with
    `myloop_command` arguments `["workflow", "list"]`; use the narrowest matching
    profile. Do not assume `full-delivery` merely because the request concerns
@@ -81,7 +82,9 @@ follow-up Tasks. Reviewer and Tester findings remain bounded by the current
 Task's frozen authority and never trigger Goal-wide feature work.
 
 When native token usage is available, record only the newly observed delta with
-`myloop goal record-usage`; never add a cumulative total more than once.
+`myloop_goal` action `record_usage`; never add a cumulative total more than
+once.
 
-Pause, resume, cancel, retry, and audit only through `myloop_command`. A retry
-must use a new Run and session and identify the superseded Run.
+Manage Goal lifecycle through `myloop_goal`. Manage Task pause, resume, cancel,
+retry, and audit through `myloop_command`. A retry must use a new Run and
+session and identify the superseded Run.

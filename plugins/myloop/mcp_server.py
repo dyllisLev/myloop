@@ -134,12 +134,71 @@ TOOLS = [
         },
     },
     {
+        "name": "myloop_goal",
+        "title": "Manage MyLoop Goal",
+        "description": (
+            "Create, inspect, list, pause, resume, block, complete, or record "
+            "usage for an explicit persistent MyLoop Goal."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root": ROOT_SCHEMA,
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "create",
+                        "status",
+                        "list",
+                        "pause",
+                        "resume",
+                        "block",
+                        "complete",
+                        "record_usage",
+                    ],
+                },
+                "objective": {
+                    "type": "string",
+                    "description": "Exact objective for create.",
+                },
+                "goal_id": {
+                    "type": "string",
+                    "description": "Explicit Goal identifier when needed.",
+                },
+                "token_budget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional user-specified token budget.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Required reason for block.",
+                },
+                "tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Newly observed token delta for record_usage.",
+                },
+            },
+            "required": ["root", "action"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Manage MyLoop Goal",
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+    },
+    {
         "name": "myloop_command",
         "title": "Run MyLoop command",
         "description": (
             "Run an advanced MyLoop CLI command through the bundled runtime. "
             "Pass only arguments after the global --root option. Use the focused "
-            "initialize, upgrade, and validate tools for those operations."
+            "initialize, upgrade, validate, and Goal tools for those "
+            "operations."
         ),
         "inputSchema": {
             "type": "object",
@@ -318,15 +377,69 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             ["validate-static" if mode == "static" else "doctor"],
         )
 
+    if name == "myloop_goal":
+        action = arguments.get("action")
+        action_commands = {
+            "create": "create",
+            "status": "status",
+            "list": "list",
+            "pause": "pause",
+            "resume": "resume",
+            "block": "block",
+            "complete": "complete",
+            "record_usage": "record-usage",
+        }
+        if action not in action_commands:
+            raise ValueError(f"unsupported Goal action: {action}")
+        cli_arguments = ["goal", action_commands[action]]
+
+        goal_id = arguments.get("goal_id")
+        if goal_id is not None:
+            if not isinstance(goal_id, str) or not goal_id:
+                raise ValueError("goal_id must be a non-empty string")
+            cli_arguments.extend(["--goal-id", goal_id])
+
+        if action == "create":
+            objective = arguments.get("objective")
+            if not isinstance(objective, str) or not objective.strip():
+                raise ValueError("create requires a non-empty objective")
+            cli_arguments.extend(["--objective", objective])
+            token_budget = arguments.get("token_budget")
+            if token_budget is not None:
+                if not isinstance(token_budget, int) or token_budget < 1:
+                    raise ValueError("token_budget must be a positive integer")
+                cli_arguments.extend(["--token-budget", str(token_budget)])
+        elif action == "block":
+            reason = arguments.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("block requires a non-empty reason")
+            cli_arguments.extend(["--reason", reason])
+        elif action == "record_usage":
+            tokens = arguments.get("tokens")
+            if not isinstance(tokens, int) or tokens < 1:
+                raise ValueError(
+                    "record_usage requires a positive integer token delta"
+                )
+            cli_arguments.extend(["--tokens", str(tokens)])
+
+        return _run_cli(root, cli_arguments)
+
     if name == "myloop_command":
         cli_arguments = arguments.get("arguments")
         if not isinstance(cli_arguments, list) or not cli_arguments:
             raise ValueError("arguments must be a non-empty string array")
         if not all(isinstance(value, str) for value in cli_arguments):
             raise ValueError("arguments must contain only strings")
-        if cli_arguments[0] in {"init", "upgrade", "doctor", "validate-static"}:
+        if cli_arguments[0] in {
+            "init",
+            "upgrade",
+            "doctor",
+            "validate-static",
+            "goal",
+        }:
             raise ValueError(
-                "use myloop_initialize, myloop_upgrade, or myloop_validate "
+                "use myloop_initialize, myloop_upgrade, myloop_validate, "
+                "or myloop_goal "
                 f"for {cli_arguments[0]}"
             )
         if "--root" in cli_arguments:

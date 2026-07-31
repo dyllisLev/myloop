@@ -8,7 +8,25 @@
       "source_scope": "project",
       "source_path": ".agents/skills/myloop",
       "version": "2",
-      "content_digest": "sha256:d042a2ada8bbb8dad90051e27db67bb3ea41ff80293dd2f3a6055fad162c4929",
+      "content_digest": "sha256:91934488932ace2d217e0678d183fdc3d0ba0c5285989cc132d83187004ce06c",
+      "allowed_roles": ["op"]
+    },
+    {
+      "logical_capability": "workspace-setup",
+      "exact_name": "myloop-init",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-init",
+      "version": "1",
+      "content_digest": "sha256:e39eb2e34da8f29d119fa69a9d1c25c76a32c53a5a68f7cc8f46c017ddaed83f",
+      "allowed_roles": ["op"]
+    },
+    {
+      "logical_capability": "goal-management",
+      "exact_name": "myloop-goal",
+      "source_scope": "project",
+      "source_path": ".agents/skills/myloop-goal",
+      "version": "1",
+      "content_digest": "sha256:5f49f1a40e2806138a60d343d24c727a1cc6f0fc9b94414961c39cc009e0fff1",
       "allowed_roles": ["op"]
     },
     {

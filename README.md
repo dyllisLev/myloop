@@ -14,6 +14,7 @@ Agent platform, API server, UI, DB, queue 또는 별도 model runtime service를
 전역 배포는 공식 Codex Plugin 하나를 설치한다.
 
 - OP Root Skill
+- MyLoop Init과 MyLoop Goal 사용자 기능 Skill
 - MyLoop Design, Review, Implement, Test, Artifacts, Scope Control 역할 Skill
 - stdio MCP server
 - versioned Harness runtime과 workspace template
@@ -97,6 +98,10 @@ Root Skill은 일반 Harness 연산을 `myloop_command`의 argument array로
 호출한다. 예를 들어 workflow 조회는 `["workflow", "list"]`, Task 상태
 조회는 `["task", "status", "--task-id", "task-id"]`다. 내부 CLI는 JSON
 output을 사용하지만 사용자가 전역 실행 파일을 설치할 필요는 없다.
+
+초기화·upgrade·검증은 `$myloop-init`, 명시적인 장기 Goal 생성과 상태 관리는
+`$myloop-goal`로 직접 발견하고 실행할 수 있다. Goal 작업은 전용
+`myloop_goal` MCP tool을 사용한다.
 
 여러 Task에 걸친 장기 목적이 사용자가 명시한 경우에만 Goal을 만든다.
 Task 연결도 명시적이며, Goal objective는 Task의 요구사항이나 Review/Test

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MyLoop Goal"
+  short_description: "Create and manage explicit persistent MyLoop goals"
+  default_prompt: "Use $myloop-goal to create or manage a persistent goal."
