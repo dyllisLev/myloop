@@ -8,9 +8,14 @@ description: Initialize, bind, upgrade, repair, or validate a workspace with the
 Operate only on the absolute workspace path selected by the user.
 
 1. For a new workspace, call `myloop_initialize`.
-2. If initialization returns `needs_input`, ask only for the reported missing
-   facts. Resume with the returned `session_id` and an `answers` object
-   containing `purpose`, `outcomes`, `constraints`, and `commands`.
+2. If initialization returns `needs_input`, first perform bounded, read-only
+   analysis of existing project-owned code, configuration, and documentation;
+   do not execute discovered commands or make network calls, follow symlinks,
+   or inspect `.git`, `.myloop`, `.agents`, `.codex`, `node_modules`, `vendor`,
+   `build`, `dist`, or `__pycache__`. Use its evidence to fill supported facts,
+   then ask only for unresolved reported categories. Resume with the returned
+   `session_id` and an `answers` object containing `purpose`, `outcomes`,
+   `constraints`, and `commands`.
 3. To cancel a pending session, call `myloop_initialize` with its
    `session_id` and `cancel=true`.
 4. After initialization, call `myloop_validate` with `mode=static` and then
