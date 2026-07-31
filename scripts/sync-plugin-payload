@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "myloop"
+PLUGIN_SKILLS_ROOT = PLUGIN_ROOT / "skills"
 PAYLOAD_ROOT = PLUGIN_ROOT / "payload"
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -26,6 +27,11 @@ def main() -> int:
     declared_components = tuple(
         sorted(set(INIT_COMPONENTS) | set(UPGRADE_COMPONENTS))
     )
+    plugin_skill_components = tuple(
+        relative
+        for relative in declared_components
+        if relative.startswith(".agents/skills/myloop")
+    )
     components = tuple(
         relative
         for relative in declared_components
@@ -35,6 +41,17 @@ def main() -> int:
             if parent != relative
         )
     )
+    if PLUGIN_SKILLS_ROOT.exists():
+        shutil.rmtree(PLUGIN_SKILLS_ROOT)
+    PLUGIN_SKILLS_ROOT.mkdir(parents=True)
+    for relative in plugin_skill_components:
+        source = ROOT / relative
+        shutil.copytree(
+            source,
+            PLUGIN_SKILLS_ROOT / Path(relative).name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+
     if PAYLOAD_ROOT.exists():
         shutil.rmtree(PAYLOAD_ROOT)
     PAYLOAD_ROOT.mkdir(parents=True)
@@ -73,7 +90,10 @@ def main() -> int:
         + "\n",
         encoding="utf-8",
     )
-    print(f"Synced {len(files)} files into {PAYLOAD_ROOT}")
+    print(
+        f"Synced {len(plugin_skill_components)} Plugin skills and "
+        f"{len(files)} payload files into {PLUGIN_ROOT}"
+    )
     return 0
 
 

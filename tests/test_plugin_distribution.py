@@ -28,16 +28,31 @@ class PluginDistributionTests(unittest.TestCase):
         self.assertEqual(project["project"]["version"], manifest["version"])
         self.assertEqual(myloop.__version__, manifest["version"])
 
-    def test_plugin_root_skill_matches_repository_root_skill(self) -> None:
-        repository_skill = (
-            ROOT / ".agents" / "skills" / "myloop" / "SKILL.md"
-        )
-        plugin_skill = PLUGIN_ROOT / "skills" / "myloop" / "SKILL.md"
+    def test_plugin_exposes_every_myloop_role_skill(self) -> None:
+        repository_skills = ROOT / ".agents" / "skills"
+        plugin_skills = PLUGIN_ROOT / "skills"
+        expected_names = {
+            path.name
+            for path in repository_skills.glob("myloop*")
+            if (path / "SKILL.md").is_file()
+        }
+        actual_names = {
+            path.name
+            for path in plugin_skills.iterdir()
+            if (path / "SKILL.md").is_file()
+        }
 
-        self.assertEqual(
-            repository_skill.read_text(encoding="utf-8"),
-            plugin_skill.read_text(encoding="utf-8"),
-        )
+        self.assertEqual(expected_names, actual_names)
+        for name in expected_names:
+            self.assertEqual(
+                (repository_skills / name / "SKILL.md").read_text(
+                    encoding="utf-8"
+                ),
+                (plugin_skills / name / "SKILL.md").read_text(
+                    encoding="utf-8"
+                ),
+                name,
+            )
 
     def test_plugin_declares_bundled_mcp_server(self) -> None:
         manifest = json.loads(

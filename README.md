@@ -14,6 +14,7 @@ Agent platform, API server, UI, DB, queue 또는 별도 model runtime service를
 전역 배포는 공식 Codex Plugin 하나를 설치한다.
 
 - OP Root Skill
+- MyLoop Design, Review, Implement, Test, Artifacts, Scope Control 역할 Skill
 - stdio MCP server
 - versioned Harness runtime과 workspace template
 

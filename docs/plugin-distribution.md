@@ -1,8 +1,9 @@
 # Codex Plugin 배포와 명시적 업데이트
 
 MyLoop의 유일한 운영 설치 단위는 저장소 Marketplace의
-`myloop@myloop` Plugin이다. Plugin은 OP Skill, dependency-free stdio MCP
-server, Harness runtime과 workspace template을 한 패키지로 제공한다.
+`myloop@myloop` Plugin이다. Plugin은 OP Skill과 모든 MyLoop 역할 Skill,
+dependency-free stdio MCP server, Harness runtime과 workspace template을
+한 패키지로 제공한다.
 사용자는 구현 저장소를 clone하거나 별도 CLI·Skill symlink를 설치하지
 않는다.
 
@@ -45,7 +46,14 @@ plugins/myloop/
 ├── .codex-plugin/plugin.json
 ├── .mcp.json
 ├── mcp_server.py
-├── skills/myloop/SKILL.md
+├── skills/
+│   ├── myloop/SKILL.md
+│   ├── myloop-design/SKILL.md
+│   ├── myloop-review/SKILL.md
+│   ├── myloop-implement/SKILL.md
+│   ├── myloop-test/SKILL.md
+│   ├── myloop-artifacts/SKILL.md
+│   └── myloop-scope-control/SKILL.md
 └── payload/
     ├── src/myloop/
     ├── scripts/
@@ -71,7 +79,8 @@ Plugin은 다음 tool surface를 제공한다.
 - `pyproject.toml`, `src/myloop/__init__.py`,
   `plugins/myloop/.codex-plugin/plugin.json`은 같은 semantic version을
   사용한다.
-- Plugin Root Skill은 `.agents/skills/myloop/SKILL.md`와 동일해야 한다.
+- Plugin의 모든 `myloop*` Skill은 `.agents/skills/myloop*` canonical
+  source와 동일해야 한다.
 - `scripts/sync-plugin-payload`로 Plugin payload를 다시 생성하고
   `.generated.json` digest와 source parity test를 통과시킨다.
 - MCP initialize, tool discovery, bundled command 실행을 자동 테스트한다.

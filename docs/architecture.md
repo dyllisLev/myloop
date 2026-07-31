@@ -24,7 +24,7 @@ Codex가 지원하는 model/reasoning override를 선택할 뿐 모델을 직접
 ```text
 macOS Codex Desktop 사용자 전역
 └── myloop@myloop Plugin
-    ├── skills/myloop/SKILL.md
+    ├── skills/myloop*/SKILL.md
     ├── .mcp.json -> mcp_server.py
     └── payload/{src,scripts,.codex,.agents,.myloop,...}
                 |

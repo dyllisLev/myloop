@@ -52,15 +52,17 @@ repo Marketplace catalog도 제공한다.
 plugins/myloop/.codex-plugin/plugin.json
 plugins/myloop/.mcp.json
 plugins/myloop/mcp_server.py
-plugins/myloop/skills/myloop/SKILL.md
+plugins/myloop/skills/myloop*/SKILL.md
 plugins/myloop/payload/...
 ```
 
-Plugin version은 Python distribution version과 일치해야 하며 Plugin의 OP
-Skill은 저장소의 canonical Root Skill과 동일해야 한다. `payload`는 현재
-Harness CLI, Hook, Custom Agent, Policy, schema, 역할 Skill과 workspace
-template을 self-contained하게 포함해야 한다. Git Marketplace snapshot과
-설치된 Plugin은 사용자가 다음 공식 Codex 명령으로 명시적으로 갱신한다.
+Plugin version은 Python distribution version과 일치해야 하며 Plugin은 OP
+Skill과 모든 `myloop*` 역할 Skill을 노출해야 한다. 각 Plugin Skill은
+저장소의 canonical `.agents/skills/myloop*` Skill과 동일해야 한다.
+`payload`는 현재 Harness CLI, Hook, Custom Agent, Policy, schema, 역할
+Skill과 workspace template을 self-contained하게 포함해야 한다. Git
+Marketplace snapshot과 설치된 Plugin은 사용자가 다음 공식 Codex 명령으로
+명시적으로 갱신한다.
 
 ```bash
 codex plugin marketplace upgrade myloop
